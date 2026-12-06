@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Pretendard Variable", system-ui, sans-serif;
+  --color-brand: #008275;
+  --color-surface: #f6f8f8;
+  --color-panel: #ffffff;
+  --color-ink: #172826;
+  --color-muted: #4d605e;
+  --color-line: #d9e3e1;
+}
+
+:root {
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-surface: #101a19;
+    --color-panel: #182523;
+    --color-ink: #f2f7f6;
+    --color-muted: #bacbc8;
+    --color-line: #354945;
+  }
+}

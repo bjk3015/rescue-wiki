@@ -1,10 +1,11 @@
 import {
   ArrowUpRight, Binoculars, Droplets, Hammer, LayoutGrid, Mountain,
-  Scissors, Search, Shield, Weight, Wrench,
+  Scissors, Shield, Weight, Wrench,
 } from 'lucide-react'
-import { EmptyState } from '../components/EmptyState'
+import { HomeEquipment } from './EquipmentListings'
+import { SearchForm } from './SearchForm'
 import { equipmentCategories } from '../data/equipment-categories'
-import { categoryPath, searchPath } from './public-paths'
+import { categoryPath } from './public-paths'
 
 const categoryIcons = {
   '01': Wrench,
@@ -22,15 +23,7 @@ export function HomePage() {
     <>
       <section className="card hero" aria-labelledby="home-title">
         <h1 id="home-title">구조위키</h1>
-        <form className="search-form" action={searchPath} role="search" aria-describedby="search-status">
-          <label className="search-field">
-            <Search size={20} aria-hidden="true" />
-            <span className="sr-only">장비명, 제조사, 모델명 검색</span>
-            <input name="q" type="search" placeholder="장비명, 제조사, 모델명 검색" required />
-          </label>
-          <button className="button button-primary" type="submit">검색</button>
-        </form>
-        <p className="muted search-status" id="search-status">장비 검색 결과는 준비 중입니다.</p>
+        <SearchForm />
       </section>
       <section className="categories" aria-labelledby="equipment-heading">
         <h2 id="equipment-heading"><LayoutGrid size={21} aria-hidden="true" /> 구조장비(03)</h2>
@@ -53,7 +46,7 @@ export function HomePage() {
       </section>
       <section className="equipment-section" aria-labelledby="public-equipment-heading">
         <h2 id="public-equipment-heading">공개 장비</h2>
-        <EmptyState title="등록된 공개 장비가 없습니다" description="장비가 공개되면 이곳에서 확인할 수 있습니다." />
+        <HomeEquipment />
       </section>
     </>
   )

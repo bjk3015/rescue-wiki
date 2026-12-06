@@ -8,7 +8,7 @@
 
 ## 개발환경
 
-임시 사용자·관리자 화면과 로컬 Workers 상태 확인 API를 실행할 수 있습니다.
+공개 장비 검색·분류·상세 화면과 관리자 임시 화면을 로컬에서 실행할 수 있습니다. 공개 조회는 Workers의 D1·R2 바인딩을 사용합니다.
 
 | 용도 | 기술 |
 | --- | --- |
@@ -30,10 +30,11 @@ Node.js 22.12 이상인 22 LTS 또는 24 LTS와 npm을 준비한 뒤 저장소 �
 
 ```sh
 npm ci
+npx wrangler d1 migrations apply rescue-wiki-local --local
 npm run dev
 ```
 
-터미널에 표시된 주소를 엽니다. 기본 주소는 `http://localhost:5173`입니다. `/`에는 8개 중분류를 표시하고, `/admin`에는 관리 기능 준비 안내를 표시합니다. 상태 확인 API는 같은 주소에서 호출할 수 있습니다.
+터미널에 표시된 주소를 엽니다. 기본 주소는 `http://localhost:5173`입니다. `/`에는 8개 중분류를 표시하고, `/admin`에는 관리 기능 준비 안내를 표시합니다. 로컬 마이그레이션은 확정 중분류 8개를 등록합니다. 공개 장비는 처음에 0건입니다. 상태 확인 API는 같은 주소에서 호출할 수 있습니다.
 
 ```sh
 curl -i http://localhost:5173/api/health
@@ -47,6 +48,8 @@ curl -i http://localhost:5173/api/health
 npm run typecheck
 npm run lint
 npm run build
+npm run check:data
+npm run check:public
 npm run preview
 ```
 
@@ -60,7 +63,9 @@ npm run preview
 | `worker/` | 서버 API |
 | `wrangler.jsonc` | Worker 진입점, 정적 파일 및 API 라우팅 설정 |
 
-향후 D1의 장비 정보, R2의 파일, Browser Run의 PDF 생성은 Worker에서 연동합니다. 서비스 바인딩은 개발용 설정에 추가하고 `npm run cf:types`로 바인딩 타입을 생성할 수 있습니다. 관리자 기능을 추가할 때는 Worker에서 권한을 검사합니다. 로컬 비밀값은 Git에서 제외된 `.dev.vars` 파일을 사용하고 운영 설정 및 데이터는 별도로 관리합니다.
+`check:public`은 빌드 결과의 Worker에 요청을 보내고, 격리된 로컬 D1·R2에서 검색·분류·상세·파일 권한을 검증합니다. 검증용 분류와 장비는 테스트 종료 시 폐기합니다.
+
+`wrangler.jsonc`의 D1 식별자와 R2 이름은 로컬 개발용입니다. 공개 파일은 승인과 현재 연결을 검사하는 Worker 주소에서 제공합니다. Browser Run을 통한 PDF 생성은 후속 단계에서 연동합니다. 바인딩을 추가하거나 수정한 뒤 `npm run cf:types`로 바인딩 타입을 생성할 수 있습니다. 관리자 기능을 추가할 때는 Worker에서 권한을 검사합니다. 로컬 비밀값은 Git에서 제외된 `.dev.vars` 파일을 사용하고 운영 설정 및 데이터는 별도로 관리합니다.
 
 Cloudflare 구성은 [공식 React + Vite 가이드](https://developers.cloudflare.com/workers/framework-guides/web-apps/react/)를 참고했습니다.
 

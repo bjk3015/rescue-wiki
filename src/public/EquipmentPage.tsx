@@ -1,0 +1,114 @@
+import { ChevronDown, ExternalLink } from 'lucide-react'
+import { useEffect } from 'react'
+import { filePath, type EquipmentDetail } from '../../shared/public-equipment'
+import { EquipmentPhoto } from './EquipmentResults'
+import { LoadNotice } from './EquipmentListings'
+import { categoryPath } from './public-paths'
+import { SafeDocument } from './SafeDocument'
+import { usePublicData } from './use-public-data'
+
+const sections = [
+  ['specs', '장비 제원'],
+  ['usage', '사용방법'],
+  ['maintenance', '점검 및 정비방법'],
+  ['precautions', '주의사항'],
+  ['videos', '시연영상'],
+  ['related', '관련 자료'],
+] as const
+
+function SectionContent({ section, item }: { section: typeof sections[number][0]; item: EquipmentDetail }) {
+  const empty = <p className="muted">등록된 내용이 없습니다.</p>
+  if (section === 'specs') return item.specs.length ? (
+    <table className="spec-table">
+      <thead><tr><th scope="col">항목</th><th scope="col">제원</th></tr></thead>
+      <tbody>{item.specs.map((row, index) => (
+        <tr key={index}><th scope="row">{row.label}</th><td>{row.value}</td></tr>
+      ))}</tbody>
+    </table>
+  ) : empty
+  if (section === 'videos') return item.videos.length ? (
+    <ul className="document-items">{item.videos.map((video, index) => <li key={index}>
+      <a href={video.url} target="_blank" rel="noreferrer">
+        {video.title} <ExternalLink size={14} aria-label="새 탭에서 열기" />
+      </a>
+      {video.source && <p className="muted">{video.source}</p>}
+      {video.description && <p>{video.description}</p>}
+    </li>)}</ul>
+  ) : empty
+
+  const documents = item.documents.filter((document) => document.section === section
+    && (document.document || document.fileId))
+  return documents.length ? <ul className="document-items">{documents.map((document) => (
+    <li key={document.id}>
+      <h3>{document.title}</h3>
+      {document.source && <p className="muted">{document.source}</p>}
+      {document.description && <p>{document.description}</p>}
+      {document.document && <SafeDocument document={document.document} imageIds={document.imageIds} />}
+      {document.fileId && <div className="document-actions">
+        <a href={filePath(document.fileId)} target="_blank" rel="noreferrer">PDF 열람</a>
+        <a href={filePath(document.fileId)} download>PDF 다운로드</a>
+      </div>}
+    </li>
+  ))}</ul> : empty
+}
+
+function jumpToSection() {
+  const id = window.location.hash.slice(1)
+  if (!sections.some(([section]) => section === id)) return
+  const target = document.getElementById(id)
+  if (!(target instanceof HTMLDetailsElement)) return
+  target.open = true
+  target.scrollIntoView()
+  target.querySelector('summary')?.focus({ preventScroll: true })
+}
+
+function EquipmentArticle({ item }: { item: EquipmentDetail }) {
+  useEffect(() => {
+    jumpToSection()
+    window.addEventListener('hashchange', jumpToSection)
+    return () => window.removeEventListener('hashchange', jumpToSection)
+  }, [])
+
+  const updated = new Date(item.updatedAt.replace(' ', 'T') + (/^\d{4}-\d{2}-\d{2}[ T]\d\d:\d\d:\d\d(?:\.\d+)?$/.test(item.updatedAt) ? 'Z' : ''))
+  return (
+    <article className="public-stack equipment-article">
+      <header className="card equipment-basic">
+        <h1>{item.name}</h1>
+        <div className="equipment-basic-grid">
+          <EquipmentPhoto id={item.coverId} />
+          <dl className="basic-fields">
+            <div><dt>제조사</dt><dd>{item.manufacturer ?? '미등록'}</dd></div>
+            <div><dt>모델명</dt><dd>{item.model ?? '미등록'}</dd></div>
+            <div><dt>분류번호</dt><dd><a href={categoryPath(item.categoryPath)}>{item.categoryCode}</a>
+              <p className="muted">{item.categoryLabel}</p></dd></div>
+            <div><dt>내용연수</dt><dd>{item.serviceLife === null ? '미등록' : `${item.serviceLife}년`}</dd></div>
+            <div><dt>최종 수정일</dt><dd>{Number.isNaN(updated.getTime()) ? item.updatedAt
+              : <time dateTime={updated.toISOString()}>{updated.toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}</time>}</dd></div>
+          </dl>
+        </div>
+      </header>
+      <nav className="card equipment-toc" aria-labelledby="toc-title">
+        <h2 id="toc-title">목차</h2>
+        <ol>{sections.map(([id, title]) => <li key={id}><a href={`#${id}`}
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+            event.preventDefault()
+            if (window.location.hash !== `#${id}`) history.pushState(null, '', `#${id}`)
+            jumpToSection()
+          }}>{title}</a></li>)}</ol>
+      </nav>
+      {sections.map(([id, title]) => (
+        <details key={id} className="card equipment-section-panel" id={id} open>
+          <summary><h2>{title}</h2><ChevronDown size={18} aria-hidden="true" /></summary>
+          <div className="section-content"><SectionContent section={id} item={item} /></div>
+        </details>
+      ))}
+    </article>
+  )
+}
+
+export function EquipmentPage({ slug }: { slug: string }) {
+  const result = usePublicData<EquipmentDetail>(`/api/equipment/${slug}`)
+  return result.status === 'ready' ? <EquipmentArticle item={result.data} />
+    : <LoadNotice status={result.status} missing="장비를 찾을 수 없습니다" />
+}

@@ -3,6 +3,13 @@
   "name": "rescue-wiki",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
+  // Local bindings. Configure separate resource IDs before any deployment.
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "rescue-wiki-local",
+    "database_id": "00000000-0000-0000-0000-000000000001"
+  }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "rescue-wiki-local" }],
   "assets": {
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api", "/api/*"]

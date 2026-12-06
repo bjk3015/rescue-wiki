@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { createTestHarness } from 'wrangler'
 import { test } from 'node:test'
+import { URLSearchParams } from 'node:url'
 import { pdf, photo, seedPublicEquipment } from './fixtures/public-equipment.mjs'
 
 test('공개 API가 로컬 D1 현재 공개본과 승인된 R2 객체를 제공한다', async () => {

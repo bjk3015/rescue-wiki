@@ -1,17 +1,23 @@
+import { Bookmark, Eye, Hammer, KeyRound } from 'lucide-react'
+import { ThemeMenu } from './ThemeMenu'
+
 export function SiteHeader() {
   return (
-    <header className="bg-brand text-white">
-      <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3 sm:px-8">
-        <a
-          href="/"
-          aria-label="구조위키 홈"
-          className="grid size-10 shrink-0 place-items-center rounded border border-white text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-4"
-        >
-          TOOL
+    <header className="site-header">
+      <div className="site-width header-inner">
+        <a href="/" aria-label="TOOL · 구조위키 홈" className="tool-logo">
+          <span aria-hidden="true" className="tool-symbols">
+            <Hammer size={10} /><Eye size={12} /><KeyRound size={10} />
+          </span>
+          <span aria-hidden="true">TOOL</span>
         </a>
-        <span className="text-sm font-semibold sm:text-base">
-          소방 구조장비 정보 통합관리 시스템
-        </span>
+        <span className="header-title">소방 구조장비 정보 통합관리 시스템</span>
+        <nav className="header-nav" aria-label="사용자 메뉴">
+          <a className="button button-quiet" href="/favorites">
+            <Bookmark size={18} aria-hidden="true" /> 즐겨찾기
+          </a>
+          <ThemeMenu />
+        </nav>
       </div>
     </header>
   )

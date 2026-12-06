@@ -12,7 +12,8 @@
     "lint": "eslint . --max-warnings 0",
     "build": "vite build",
     "preview": "vite preview",
-    "cf:types": "wrangler types"
+    "cf:types": "wrangler types",
+    "check:data": "node scripts/check-data-foundation.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.88.0",

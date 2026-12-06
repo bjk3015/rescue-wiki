@@ -8,7 +8,7 @@
 
 ## 개발환경
 
-아래 표는 구현 단계에 사용할 기술과 역할입니다. 현재 저장소는 문서 작성 단계이며 실행 가능한 앱과 설치·실행 명령은 구현 단계에서 추가합니다.
+임시 사용자·관리자 화면과 로컬 Workers 상태 확인 API를 실행할 수 있습니다.
 
 | 용도 | 기술 |
 | --- | --- |
@@ -16,13 +16,53 @@
 | 아이콘·글꼴 | Lucide, Pretendard |
 | 문서 편집 | Tiptap |
 | PDF 열람 | PDF.js 기반 뷰어 우선 검토 |
-| 서버·권한 검증 | Cloudflare Workers |
+| 서버·권한 검증 | Cloudflare Workers, Cloudflare Vite Plugin, Wrangler |
 | 장비·분류·게시 정보 | Cloudflare D1 |
 | 사진·PDF 파일 | Cloudflare R2 |
 | 작성 문서의 PDF 변환 | Cloudflare Browser Run |
 | 변경 관리·검토 | GitHub |
 
 무료 요금제와 오픈소스 기능을 우선 활용하고 사용량과 과금 가능성을 점검합니다. 개발환경과 운영환경은 분리합니다. NAS 연동은 범위에서 제외하며, PWA와 오프라인 열람은 추후 검토합니다.
+
+## 로컬 실행
+
+Node.js 22.12 이상인 22 LTS 또는 24 LTS와 npm을 준비한 뒤 저장소 루트에서 실행합니다.
+
+```sh
+npm ci
+npm run dev
+```
+
+터미널에 표시된 주소를 엽니다. 기본 주소는 `http://localhost:5173`입니다. `/`에는 8개 중분류를 표시하고, `/admin`에는 관리 기능 준비 안내를 표시합니다. 상태 확인 API는 같은 주소에서 호출할 수 있습니다.
+
+```sh
+curl -i http://localhost:5173/api/health
+```
+
+정상 응답은 HTTP 200과 `{"status":"ok"}`입니다.
+
+## 개발 및 검증
+
+```sh
+npm run typecheck
+npm run lint
+npm run build
+npm run preview
+```
+
+`typecheck`는 화면·Worker·Vite 설정의 타입을 검사합니다. `build`는 `dist/`에 정적 화면과 Worker를 빌드하고, `preview`는 빌드 결과를 로컬 Workers 런타임에서 실행합니다.
+
+| 위치 | 역할 |
+| --- | --- |
+| `src/public/`, `src/admin/` | 사용자 화면과 관리자 화면 |
+| `src/components/` | 공통 UI |
+| `src/data/`, `src/styles/theme.css` | 중분류 데이터와 공통 색상·글꼴 테마 |
+| `worker/` | 서버 API |
+| `wrangler.jsonc` | Worker 진입점, 정적 파일 및 API 라우팅 설정 |
+
+향후 D1의 장비 정보, R2의 파일, Browser Run의 PDF 생성은 Worker에서 연동합니다. 서비스 바인딩은 개발용 설정에 추가하고 `npm run cf:types`로 바인딩 타입을 생성할 수 있습니다. 관리자 기능을 추가할 때는 Worker에서 권한을 검사합니다. 로컬 비밀값은 Git에서 제외된 `.dev.vars` 파일을 사용하고 운영 설정 및 데이터는 별도로 관리합니다.
+
+Cloudflare 구성은 [공식 React + Vite 가이드](https://developers.cloudflare.com/workers/framework-guides/web-apps/react/)를 참고했습니다.
 
 ## 프로젝트 문서
 

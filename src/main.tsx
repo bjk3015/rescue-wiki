@@ -3,20 +3,25 @@ import { createRoot } from 'react-dom/client'
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import './styles/theme.css'
 import { AdminPage } from './admin/AdminPage'
+import { SiteFooter } from './components/SiteFooter'
 import { SiteHeader } from './components/SiteHeader'
 import { HomePage } from './public/HomePage'
+import { PublicPage } from './public/PublicPage'
 
-const path = window.location.pathname.replace(/\/$/, '')
+const url = new URL(window.location.href)
+const path = url.pathname.replace(/\/$/, '')
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <div className="min-h-dvh bg-surface text-ink">
+    <div className="site-shell">
+      <a href="#main" className="skip-link">본문으로 건너뛰기</a>
       <SiteHeader />
-      <main className="mx-auto max-w-5xl px-4 py-10 sm:px-8 sm:py-16">
-        {path === '' && <HomePage />}
-        {path === '/admin' && <AdminPage />}
-        {path !== '' && path !== '/admin' && <h1 className="text-3xl font-bold">페이지를 찾을 수 없습니다</h1>}
+      <main id="main" tabIndex={-1} className="site-width site-main">
+        {path === '' ? <HomePage /> : path === '/admin'
+          ? <AdminPage />
+          : <PublicPage path={path} query={url.searchParams.get('q')?.trim() ?? ''} />}
       </main>
+      <SiteFooter />
     </div>
   </StrictMode>,
 )

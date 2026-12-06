@@ -17,8 +17,8 @@ createRoot(document.getElementById('root')!).render(
       <a href="#main" className="skip-link">본문으로 건너뛰기</a>
       <SiteHeader />
       <main id="main" tabIndex={-1} className="site-width site-main">
-        {path === '' ? <HomePage /> : path === '/admin'
-          ? <AdminPage />
+        {path === '' ? <HomePage /> : path === '/admin' || path.startsWith('/admin/')
+          ? <AdminPage url={url} />
           : <PublicPage path={path} query={url.searchParams.get('q')?.trim() ?? ''} />}
       </main>
       <SiteFooter />

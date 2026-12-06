@@ -1,0 +1,97 @@
+import { verifyAccess, type AccessConfig, type AdminIdentity } from './admin-auth'
+import {
+  adminAsset, categories, changeVisibility, createEquipment, dashboard, duplicateEquipment,
+  equipmentDetail, listEquipment, preview, problem, readBasic, saveEquipment,
+} from './admin-data'
+import { json, type PublicEnv } from './public-equipment'
+
+export interface Env extends PublicEnv, AccessConfig {
+  ASSETS: Fetcher
+}
+
+export function adminPath(path: string) {
+  return /^\/(?:admin|api\/admin)(?:[/\\]|$)/i.test(path)
+}
+
+function loginPage(status: number) {
+  const title = status === 401 ? '관리자 로그인' : status === 403 ? '관리자 권한이 필요합니다' : '관리자 인증 설정이 필요합니다'
+  return new Response(`<!doctype html><html lang="ko"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · 구조위키</title>
+    <style>:root{color-scheme:light dark}body{margin:0;font-family:system-ui,sans-serif}
+      header{background:#008275;color:white;padding:1rem max(1rem,calc((100vw - 68rem)/2));font-weight:700}
+      main{max-width:32rem;margin:6vh auto;padding:1.5rem}a{color:inherit;margin-right:1rem}
+      a:focus-visible{outline:2px solid #008275;outline-offset:4px}</style>
+    <header>TOOL · 구조위키</header><main><h1>${title}</h1>
+    <p>관리자 계정은 이 사이트의 Cloudflare Access에서 인증합니다.</p>
+    ${status === 401 ? '<a href="/admin">로그인 다시 시도</a>' : ''}
+    <a href="/">일반 사용자 화면</a></main></html>`,
+  { status, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+}
+
+async function api(request: Request, url: URL, env: Env, identity: AdminIdentity) {
+  const { method } = request
+  if (method !== 'GET' && (request.headers.get('origin') !== env.ADMIN_ORIGIN
+    || request.headers.get('x-rescue-csrf') !== '1')) return problem(403, '허용되지 않은 변경 요청입니다.')
+
+  const db = env.DB.withSession('first-primary')
+  const path = url.pathname.replace(/\/$/, '')
+  if (method === 'GET') {
+    if (path === '/api/admin/session') return json(identity)
+    if (path === '/api/admin/dashboard') return dashboard(db)
+    if (path === '/api/admin/categories') return categories(db)
+    if (path === '/api/admin/equipment') return listEquipment(db, url.searchParams)
+  }
+  if (method === 'POST' && path === '/api/admin/logout') return json({ location: '/cdn-cgi/access/logout' })
+  if (method === 'POST' && path === '/api/admin/equipment') {
+    const input = await readBasic(request, db)
+    return input ? createEquipment(db, input.basic, identity.sub) : problem(400, '입력값을 확인하세요.')
+  }
+  const match = /^\/api\/admin\/equipment\/([\w-]+)(?:\/(preview|files|duplicate|unpublish|trash|publish))?(?:\/([\w-]+))?$/.exec(path)
+  if (!match) return problem(404, '경로를 찾을 수 없습니다.')
+  const [, id, action, assetId] = match
+  const published = url.searchParams.get('version') === 'published'
+  if (action === 'files' && assetId && method === 'GET') return adminAsset(db, env.FILES, id, assetId, published)
+  if (assetId) return problem(404, '경로를 찾을 수 없습니다.')
+  if (action === 'preview' && method === 'GET') return preview(db, id, published)
+  if (!action && method === 'GET') {
+    const item = await equipmentDetail(db, id)
+    return item ? json({ ...item, aliases: JSON.parse(item.aliases), publishable: Boolean(item.publishable) })
+      : problem(404, '장비를 찾을 수 없습니다.')
+  }
+  if (!action && method === 'PUT') return saveEquipment(db, id, request, identity.sub)
+  if (method === 'POST' && action === 'duplicate') return duplicateEquipment(db, id, identity.sub)
+  if (method === 'POST' && action && ['publish', 'unpublish', 'trash'].includes(action)) {
+    return changeVisibility(db, id, action)
+  }
+  return problem(405, '지원하지 않는 요청 방식입니다.')
+}
+
+export function adminHandler(authenticate = verifyAccess()) {
+  return async (request: Request, url: URL, env: Env) => {
+    const isApi = /^\/api\//i.test(url.pathname)
+    let response
+    try {
+      const identity = await authenticate(request, env)
+      if (typeof identity === 'number') {
+        response = isApi ? problem(identity, identity === 401 ? '관리자 로그인이 필요합니다.'
+          : identity === 403 ? '관리자 권한이 필요합니다.' : '관리자 인증이 설정되지 않았습니다.') : loginPage(identity)
+      } else if (isApi) {
+        response = await api(request, url, env, identity)
+      } else if (request.method === 'GET' || request.method === 'HEAD') {
+        response = await env.ASSETS.fetch(new Request(new URL('/', url), { method: request.method }))
+      } else {
+        response = problem(405, '지원하지 않는 요청 방식입니다.')
+      }
+    } catch (error) {
+      console.error('Admin request failed', error)
+      response = problem(503, '관리 서비스에 연결할 수 없습니다.')
+    }
+    const headers = new Headers(response.headers)
+    headers.set('Cache-Control', 'private, no-store')
+    headers.set('X-Content-Type-Options', 'nosniff')
+    headers.set('X-Robots-Tag', 'noindex, nofollow')
+    headers.set('Referrer-Policy', 'same-origin')
+    headers.set('X-Frame-Options', 'DENY')
+    return new Response(response.body, { status: response.status, headers })
+  }
+}

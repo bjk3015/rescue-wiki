@@ -14,7 +14,8 @@
     "preview": "vite preview",
     "cf:types": "wrangler types",
     "check:data": "node scripts/check-data-foundation.mjs",
-    "check:public": "node --test scripts/check-public-equipment.mjs"
+    "check:public": "node --test scripts/check-public-equipment.mjs",
+    "check:admin": "node --test scripts/check-admin.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.88.0",

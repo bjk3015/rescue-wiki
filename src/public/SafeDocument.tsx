@@ -18,7 +18,7 @@ function safeLink(value: unknown) {
   }
 }
 
-function renderNode(value: unknown, imageIds: Set<string>, depth = 0): ReactNode {
+function renderNode(value: unknown, imageIds: Set<string>, assetPath: typeof filePath, depth = 0): ReactNode {
   if (!value || typeof value !== 'object' || depth > 32) return null
   const node = value as DocNode
   if (node.type === 'text' && typeof node.text === 'string') {
@@ -38,7 +38,7 @@ function renderNode(value: unknown, imageIds: Set<string>, depth = 0): ReactNode
     }, node.text)
   }
   const children = Array.isArray(node.content) ? node.content.map((child, index) =>
-    <Fragment key={index}>{renderNode(child, imageIds, depth + 1)}</Fragment>) : null
+    <Fragment key={index}>{renderNode(child, imageIds, assetPath, depth + 1)}</Fragment>) : null
   switch (node.type) {
     case 'doc': return children
     case 'paragraph': return <p>{children}</p>
@@ -57,16 +57,16 @@ function renderNode(value: unknown, imageIds: Set<string>, depth = 0): ReactNode
     case 'image': {
       const id = node.attrs?.assetId
       return typeof id === 'string' && imageIds.has(id)
-        ? <img src={filePath(id)} alt={typeof node.attrs?.alt === 'string' ? node.attrs.alt : '본문 사진'} />
+        ? <img src={assetPath(id)} alt={typeof node.attrs?.alt === 'string' ? node.attrs.alt : '본문 사진'} />
         : null
     }
     default: return null
   }
 }
 
-export function SafeDocument({ document, imageIds }: { document: string; imageIds: string[] }) {
+export function SafeDocument({ document, imageIds, assetPath = filePath }: { document: string; imageIds: string[]; assetPath?: typeof filePath }) {
   try {
-    return <div className="safe-document">{renderNode(JSON.parse(document), new Set(imageIds))}</div>
+    return <div className="safe-document">{renderNode(JSON.parse(document), new Set(imageIds), assetPath)}</div>
   } catch {
     return <p className="muted">문서를 표시할 수 없습니다.</p>
   }

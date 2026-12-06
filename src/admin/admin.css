@@ -1,0 +1,56 @@
+.admin-shell { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); gap: 1rem; align-items: start; }
+.admin-stack, .admin-content { min-width: 0; }
+.admin-stack { display: grid; gap: 1rem; }
+.admin-panel { padding: 1rem; }
+.admin-panel h2, .admin-list h2 { font-size: 1.1rem; font-weight: 700; }
+.admin-panel p + p { margin-top: .4rem; }
+.admin-title, .admin-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
+.admin-title { justify-content: space-between; }
+.admin-content h1 { font-size: clamp(1.45rem, 4vw, 2rem); font-weight: 750; }
+.admin-account { display: grid; gap: .15rem; padding-bottom: .8rem; }
+.admin-account strong { font-size: 1.15rem; }
+.admin-account span { font-size: .86rem; }
+.admin-sidebar nav, .admin-account-actions { display: grid; gap: .2rem; }
+.admin-sidebar nav a, .admin-account-actions .button { justify-content: flex-start; }
+.admin-sidebar nav small { margin-inline-start: auto; font-size: .69rem; opacity: .85; white-space: nowrap; }
+.admin-sidebar nav a[aria-current] { color: var(--accent); background: var(--accent-bg); }
+.admin-account-actions { margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--color-line); }
+.admin-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem; }
+.admin-metrics dt { color: var(--color-muted); }
+.admin-metrics dd { color: var(--accent); font-weight: 750; font-size: 1.65rem; margin-top: .35rem; }
+.admin-recent li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; border-top: 1px solid var(--color-line); padding: .65rem 0; }
+.admin-recent, .admin-list, .admin-filters, .admin-form { margin-top: .25rem; }
+.admin-recent a, .admin-list h2 a, .admin-title > div > a, .admin-panel > a { color: var(--accent); text-decoration: underline; }
+.admin-status { display: inline-flex; flex-wrap: wrap; gap: .35rem; }
+.admin-badge { display: inline-block; padding: .16rem .55rem; border: 1px solid var(--color-line); border-radius: 1rem; font-size: .8rem; color: var(--color-muted); }
+.admin-badge-public { color: var(--accent); background: var(--accent-bg); }
+.admin-filters, .admin-form, .admin-category { display: grid; gap: .7rem; }
+.admin-filters { grid-template-columns: minmax(10rem, 2fr) repeat(3, minmax(0, 1fr)) auto; align-items: end; }
+.admin-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.admin-category { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.admin-form fieldset { min-width: 0; }
+.admin-wide { grid-column: 1 / -1; }
+.admin-filters label, .admin-form label { display: grid; gap: .24rem; min-width: 0; font-weight: 600; }
+.admin-filters input, .admin-filters select, .admin-form input, .admin-form textarea, .admin-form select {
+  width: 100%; min-width: 0; min-height: 44px; padding: .5rem .65rem; border-radius: 6px;
+  border: 1px solid var(--control-line); background: var(--color-panel); color: var(--color-ink); font-weight: 400;
+}
+.admin-form textarea { resize: vertical; }
+.admin-list li { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; align-items: center; gap: .8rem; padding: .9rem; }
+.admin-list li + li { border-top: 1px solid var(--color-line); }
+.admin-list .muted { font-size: .88rem; }
+.admin-list .admin-status { margin-top: .35rem; }
+.admin-versions { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 1rem; align-items: center; }
+.admin-panel button:disabled, .admin-actions button:disabled { opacity: .65; cursor: default; }
+@media (max-width: 900px) {
+  .admin-list li { grid-template-columns: 4rem minmax(0, 1fr); }
+  .admin-list li .admin-actions { grid-column: 2; }
+  .admin-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-filters label:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 680px) {
+  .admin-shell { grid-template-columns: minmax(0, 1fr); }
+  .admin-sidebar nav, .admin-account-actions { display: flex; flex-wrap: wrap; }
+  .admin-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-sidebar nav small { margin-inline-start: .15rem; }
+}

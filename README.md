@@ -70,3 +70,4 @@ Cloudflare 구성은 [공식 React + Vite 가이드](https://developers.cloudfla
 - [전체 기능 요구사항](docs/REQUIREMENTS.md)
 - [UI·UX 설계 기준](docs/DESIGN.md)
 - [개발계획 및 진행현황](docs/ROADMAP.md)
+- [D1 데이터베이스와 R2 파일 저장소 설계](docs/DATABASE.md)

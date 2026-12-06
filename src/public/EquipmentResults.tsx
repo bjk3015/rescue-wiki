@@ -10,12 +10,12 @@ const views = [
   { value: 'list', label: '목록형', Icon: List },
 ] as const
 
-export function EquipmentPhoto({ id }: { id: string | null }) {
+export function EquipmentPhoto({ id, assetPath = filePath }: { id: string | null; assetPath?: typeof filePath }) {
   const [failed, setFailed] = useState(false)
   return (
     <div className="equipment-photo">
       {id && !failed
-        ? <img src={filePath(id)} alt="대표사진" onError={() => setFailed(true)} />
+        ? <img src={assetPath(id)} alt="대표사진" onError={() => setFailed(true)} />
         : <span><ImageOff size={24} aria-hidden="true" /> 대표사진 없음</span>}
     </div>
   )

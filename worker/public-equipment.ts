@@ -7,7 +7,7 @@ export interface PublicEnv {
   FILES: R2Bucket
 }
 
-const categoryPaths = `WITH RECURSIVE paths(id, parent_id, code, name, path, label, depth) AS (
+export const categoryPaths = `WITH RECURSIVE paths(id, parent_id, code, name, path, label, depth) AS (
   SELECT id, parent_id, code, name, code, name || '(' || code || ')', 1
   FROM categories WHERE parent_id IS NULL
   UNION ALL

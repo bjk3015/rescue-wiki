@@ -16,7 +16,7 @@ const sections = [
   ['related', '관련 자료'],
 ] as const
 
-function SectionContent({ section, item }: { section: typeof sections[number][0]; item: EquipmentDetail }) {
+function SectionContent({ section, item, assetPath }: { section: typeof sections[number][0]; item: EquipmentDetail; assetPath: typeof filePath }) {
   const empty = <p className="muted">등록된 내용이 없습니다.</p>
   if (section === 'specs') return item.specs.length ? (
     <table className="spec-table">
@@ -43,10 +43,10 @@ function SectionContent({ section, item }: { section: typeof sections[number][0]
       <h3>{document.title}</h3>
       {document.source && <p className="muted">{document.source}</p>}
       {document.description && <p>{document.description}</p>}
-      {document.document && <SafeDocument document={document.document} imageIds={document.imageIds} />}
+      {document.document && <SafeDocument document={document.document} imageIds={document.imageIds} assetPath={assetPath} />}
       {document.fileId && <div className="document-actions">
-        <a href={filePath(document.fileId)} target="_blank" rel="noreferrer">PDF 열람</a>
-        <a href={filePath(document.fileId)} download>PDF 다운로드</a>
+        <a href={assetPath(document.fileId)} target="_blank" rel="noreferrer">PDF 열람</a>
+        <a href={assetPath(document.fileId)} download>PDF 다운로드</a>
       </div>}
     </li>
   ))}</ul> : empty
@@ -62,7 +62,7 @@ function jumpToSection() {
   target.querySelector('summary')?.focus({ preventScroll: true })
 }
 
-function EquipmentArticle({ item }: { item: EquipmentDetail }) {
+export function EquipmentArticle({ item, assetPath = filePath }: { item: EquipmentDetail; assetPath?: typeof filePath }) {
   useEffect(() => {
     jumpToSection()
     window.addEventListener('hashchange', jumpToSection)
@@ -75,7 +75,7 @@ function EquipmentArticle({ item }: { item: EquipmentDetail }) {
       <header className="card equipment-basic">
         <h1>{item.name}</h1>
         <div className="equipment-basic-grid">
-          <EquipmentPhoto id={item.coverId} />
+          <EquipmentPhoto id={item.coverId} assetPath={assetPath} />
           <dl className="basic-fields">
             <div><dt>제조사</dt><dd>{item.manufacturer ?? '미등록'}</dd></div>
             <div><dt>모델명</dt><dd>{item.model ?? '미등록'}</dd></div>
@@ -100,7 +100,7 @@ function EquipmentArticle({ item }: { item: EquipmentDetail }) {
       {sections.map(([id, title]) => (
         <details key={id} className="card equipment-section-panel" id={id} open>
           <summary><h2>{title}</h2><ChevronDown size={18} aria-hidden="true" /></summary>
-          <div className="section-content"><SectionContent section={id} item={item} /></div>
+          <div className="section-content"><SectionContent section={id} item={item} assetPath={assetPath} /></div>
         </details>
       ))}
     </article>

@@ -1,8 +1,219 @@
-export function AdminPage() {
-  return (
-    <section className="card notice-page">
-      <h1>관리자</h1>
-      <p className="muted">관리자 로그인과 장비 관리 기능은 준비 중입니다.</p>
-    </section>
-  )
+import {
+  Archive, BarChart3, ClipboardList, Files, Home, LayoutDashboard, LogOut, MessageSquareWarning, Plus, Settings,
+} from 'lucide-react'
+import { useEffect, useState } from 'react'
+import type { AdminCategory, AdminDetail, AdminEquipment } from '../../shared/admin-equipment'
+import type { EquipmentDetail } from '../../shared/public-equipment'
+import { EquipmentArticle } from '../public/EquipmentPage'
+import { EquipmentPhoto } from '../public/EquipmentResults'
+import { assetUrl, editUrl, equipmentApi, mutate, useAdminData } from './admin-client'
+import { EquipmentEditor } from './EquipmentEditor'
+import './admin.css'
+
+const menus = [
+  ['대시보드', '/admin', LayoutDashboard],
+  ['장비 관리', '/admin/equipment', ClipboardList],
+  ['자료 관리', '/admin/materials', Files],
+  ['오류 및 수정 요청', '/admin/requests', MessageSquareWarning],
+  ['통계', '/admin/statistics', BarChart3],
+  ['휴지통', '/admin/trash', Archive],
+  ['환경설정', '/admin/settings', Settings],
+] as const
+
+const newLink = <a className="button button-primary" href="/admin/equipment/new"><Plus size={18} aria-hidden="true" /> 신규 장비 등록</a>
+
+function Notice({ error }: { error?: string }) {
+  return <section className="card admin-panel" role={error ? 'alert' : 'status'}>
+    <p>{error ?? '불러오는 중…'}</p>
+    {error && <button className="button button-quiet" onClick={() => window.location.reload()}>다시 불러오기</button>}
+  </section>
+}
+
+function Status({ item }: { item: AdminEquipment }) {
+  return <span className="admin-status">
+    <span className={item.publicationId ? 'admin-badge admin-badge-public' : 'admin-badge'}>{item.publicationId ? '공개' : '비공개'}</span>
+    {item.draftId && <span className="admin-badge">수정본 있음</span>}
+  </span>
+}
+
+function dateText(value: string) {
+  const date = new Date(value.replace(' ', 'T') + 'Z')
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('ko-KR', {
+    timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short',
+  })
+}
+
+function Dashboard() {
+  const result = useAdminData<{ counts: { total: number; published: number; private: number; drafting: number }; recent: AdminEquipment[] }>('/dashboard')
+  const counts = result?.data?.counts
+  return <div className="admin-stack">
+    <header className="admin-title"><h1>대시보드</h1>{newLink}</header>
+    {counts && result.data ? <>
+      <dl className="admin-metrics">
+        {([['전체 등록', counts.total], ['공개', counts.published], ['비공개', counts.private], ['수정 작업 중', counts.drafting]] as const)
+          .map(([label, count]) => <div className="card admin-panel" key={label}><dt>{label}</dt><dd>{count}건</dd></div>)}
+      </dl>
+      <p className="muted">수정 작업 중에는 비공개 임시저장과 공개 장비의 별도 수정본이 포함됩니다. 공개·비공개 집계와 중복됩니다.</p>
+      <section className="card admin-panel">
+        <h2>최근 등록 및 수정 장비</h2>
+        {result.data.recent.length ? <ul className="admin-recent">{result.data.recent.map((item) => <li key={item.id}>
+          <a href={editUrl(item.id)}>{item.name}</a><Status item={item} /><span className="muted">{dateText(item.updatedAt)}</span>
+        </li>)}</ul> : <p className="muted">등록된 장비가 없습니다.</p>}
+      </section>
+    </> : <Notice error={result?.error} />}
+  </div>
+}
+
+function EquipmentList({ url }: { url: URL }) {
+  const params = url.searchParams
+  const result = useAdminData<{ items: AdminEquipment[]; total: number; page: number }>('/equipment' + url.search)
+  const categories = useAdminData<AdminCategory[]>('/categories')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const data = result?.data
+  function pageLink(page: number) {
+    const next = new URLSearchParams(params)
+    next.set('page', String(page))
+    return '/admin/equipment?' + next.toString()
+  }
+  async function action(item: AdminEquipment, operation: 'duplicate' | 'trash' | 'unpublish') {
+    if (busy) return
+    if (operation === 'trash' && !window.confirm(`“${item.name}”을 휴지통으로 이동할까요?`)) return
+    if (operation === 'unpublish' && !window.confirm(`“${item.name}”의 공개 조회와 연결 파일 접근을 제한할까요?`)) return
+    setBusy(true)
+    setError('')
+    try {
+      const response = await mutate<{ id?: string }>(equipmentApi(item.id) + '/' + operation)
+      if (response.id) window.location.assign(editUrl(response.id))
+      else window.location.assign(pageLink(1))
+    } catch (reason) {
+      setError((reason as Error).message)
+      setBusy(false)
+    }
+  }
+  return <div className="admin-stack">
+    <header className="admin-title"><h1>장비 관리</h1>{newLink}</header>
+    <form className="card admin-panel admin-filters" action="/admin/equipment">
+      <label>장비 검색<input name="q" maxLength={200} defaultValue={params.get('q') ?? ''} placeholder="장비명, 제조사, 모델명, 별칭, 분류번호" /></label>
+      <label>분류<select name="category" key={categories?.data ? 'ready' : 'loading'} defaultValue={params.get('category') ?? ''} disabled={!categories?.data}>
+        <option value="">전체 분류</option>{categories?.data?.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
+      </select></label>
+      <label>상태<select name="state" defaultValue={params.get('state') ?? ''}>
+        <option value="">전체 상태</option><option value="public">공개</option><option value="private">비공개</option><option value="draft">수정 중</option>
+      </select></label>
+      <label>정렬<select name="sort" defaultValue={params.get('sort') ?? ''}>
+        <option value="">최근 수정순</option><option value="created">최근 등록순</option><option value="name">장비명순</option>
+      </select></label>
+      <button className="button button-primary">검색</button>
+    </form>
+    {categories?.error && <p role="alert">{categories.error}</p>}
+    {error && <p role="alert">{error}</p>}
+    {!data ? <Notice error={result?.error} /> : <>
+      <p className="muted">검색 결과 {data.total}건</p>
+      {data.items.length ? <ul className="card admin-list">{data.items.map((item) => <li key={item.id}>
+        <EquipmentPhoto id={item.coverId} assetPath={(asset) => assetUrl(item.id, asset)} />
+        <div><h2><a href={editUrl(item.id)}>{item.name}</a></h2>
+          <p className="muted">제조사 {item.manufacturer ?? '미등록'} · 모델명 {item.model ?? '미등록'}</p>
+          <p className="muted">분류번호 {item.categoryCode} · 최종 수정 {dateText(item.updatedAt)}</p>
+          <Status item={item} />
+        </div>
+        <div className="admin-actions">
+          <a className="button button-quiet" href={editUrl(item.id)}>수정</a>
+          <button className="button button-quiet" disabled={busy} onClick={() => void action(item, 'duplicate')}>복제</button>
+          {item.publicationId && <button className="button button-quiet" disabled={busy} onClick={() => void action(item, 'unpublish')}>비공개 전환</button>}
+          <button className="button button-quiet" disabled={busy} onClick={() => void action(item, 'trash')}>휴지통 이동</button>
+        </div>
+      </li>)}</ul> : <section className="card admin-panel">
+        <p>이 조건에 해당하는 장비가 없습니다.</p><a href="/admin/equipment">검색 조건 초기화</a>
+      </section>}
+      <nav className="admin-actions" aria-label="장비 목록 페이지">
+        {data.page > 1 && <a className="button button-quiet" href={pageLink(data.page - 1)}>이전</a>}
+        <span>{data.page} / {Math.max(1, Math.ceil(data.total / 20))} 페이지</span>
+        {data.page * 20 < data.total && <a className="button button-quiet" href={pageLink(data.page + 1)}>다음</a>}
+      </nav>
+    </>}
+  </div>
+}
+
+function NewEquipment() {
+  const categories = useAdminData<AdminCategory[]>('/categories')
+  return categories?.data ? <EquipmentEditor categories={categories.data} /> : <Notice error={categories?.error} />
+}
+
+function EditEquipment({ id }: { id: string }) {
+  const item = useAdminData<AdminDetail>(equipmentApi(id))
+  const categories = useAdminData<AdminCategory[]>('/categories')
+  return item?.data && categories?.data ? <EquipmentEditor key={id} item={item.data} categories={categories.data} />
+    : <Notice error={item?.error ?? categories?.error} />
+}
+
+function Preview({ id, published }: { id: string; published: boolean }) {
+  const result = useAdminData<EquipmentDetail>(equipmentApi(id) + '/preview' + (published ? '?version=published' : ''))
+  return <div className="admin-stack">
+    <header className="card admin-panel admin-title"><strong>{published ? '현재 공개본' : '작업용 데이터'} · 관리자 미리보기</strong>
+      <a className="button button-quiet" href={editUrl(id)}>장비 수정으로 돌아가기</a>
+    </header>
+    {result?.data ? <EquipmentArticle item={result.data} assetPath={(asset) => assetUrl(id, asset, published)} />
+      : <Notice error={result?.error} />}
+  </div>
+}
+
+export function AdminPage({ url }: { url: URL }) {
+  const session = useAdminData<{ email: string; expiresAt: number }>('/session')
+  const [expired, setExpired] = useState(false)
+  const [error, setError] = useState('')
+  const expiresAt = session?.data?.expiresAt
+  useEffect(() => {
+    const expire = () => setExpired(true)
+    const check = () => { if (expiresAt && Date.now() >= expiresAt * 1000) expire() }
+    window.addEventListener('admin-expired', expire)
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload()
+      else check()
+    }
+    window.addEventListener('pageshow', restore)
+    const timer = expiresAt ? window.setInterval(check, 1000) : undefined
+    return () => {
+      window.removeEventListener('admin-expired', expire)
+      window.removeEventListener('pageshow', restore)
+      window.clearInterval(timer)
+    }
+  }, [expiresAt])
+
+  const path = url.pathname.replace(/\/$/, '')
+  const active = menus.find(([, href]) => path === href || (href !== '/admin' && path.startsWith(href + '/')))
+  const itemRoute = /^\/admin\/equipment\/([\w-]+)(\/preview)?$/.exec(path)
+  let content
+  if (path === '/admin') content = <Dashboard />
+  else if (path === '/admin/equipment') content = <EquipmentList url={url} />
+  else if (path === '/admin/equipment/new') content = <NewEquipment />
+  else if (itemRoute) content = itemRoute[2] ? <Preview id={itemRoute[1]} published={url.searchParams.get('version') === 'published'} />
+    : <EditEquipment id={itemRoute[1]} />
+  else content = <section className="card admin-panel"><h1>{active?.[0] ?? '페이지를 찾을 수 없습니다'}</h1>
+    {active && <p className="muted">준비 중입니다.</p>}</section>
+
+  if (expired) return <section className="card admin-panel" role="alert"><h1>관리자 세션이 만료되었습니다</h1>
+    <a href="/admin">다시 로그인</a></section>
+  if (!session?.data) return <Notice error={session?.error} />
+  async function logout() {
+    try {
+      const response = await mutate<{ location: string }>('/logout')
+      window.location.assign(response.location)
+    } catch (reason) { setError((reason as Error).message) }
+  }
+  return <div className="admin-shell">
+    <aside className="card admin-panel admin-sidebar">
+      <div className="admin-account"><strong>관리자</strong><span className="muted">{session.data.email}</span></div>
+      <nav aria-label="관리자 메뉴">{menus.map(([label, href, Icon], index) =>
+        <a key={href} className="button button-quiet" href={href} aria-current={href === active?.[1] ? 'page' : undefined}>
+          <Icon size={17} aria-hidden="true" />{label}{index > 1 && <small>준비 중</small>}
+        </a>)}</nav>
+      <div className="admin-account-actions">
+        <a className="button button-quiet" href="/"><Home size={17} aria-hidden="true" /> 사용자 화면</a>
+        <button className="button button-quiet" onClick={() => void logout()}><LogOut size={17} aria-hidden="true" /> 로그아웃</button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </aside>
+    <div className="admin-content">{content}</div>
+  </div>
 }

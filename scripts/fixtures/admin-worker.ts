@@ -5,6 +5,8 @@ import { createWorker } from '../../worker/index'
 interface TestEnv extends Env {
   TEST_ACCESS_KEY: string
   TEST_PRINT_URL?: string
+  TEST_OPERATIONS?: string
+  TEST_PRODUCTION_MODE?: string
 }
 
 export default {
@@ -36,9 +38,11 @@ export default {
           return new Uint8Array(await result.arrayBuffer())
         })
       } finally { usage(Date.now() - started) }
-    } : undefined))
+    } : undefined), bindings.TEST_OPERATIONS
+      ? async (value) => value === 'isolated-challenge'
+      : undefined)
     return worker.fetch!(new Request(request, { headers }), {
-      ...bindings, ADMIN_ORIGIN: url.origin,
+      ...bindings, ...(bindings.TEST_OPERATIONS ? { TURNSTILE_SITE_KEY: 'isolated-test-key', CORRECTION_RATE_SECRET: bindings.TEST_OPERATIONS } : {}), DEPLOYMENT_MODE: bindings.TEST_PRODUCTION_MODE ? 'production' : 'local', ADMIN_ORIGIN: url.origin,
       ACCESS_TEAM_DOMAIN: 'test-only.cloudflareaccess.com',
       ACCESS_AUD: 'rescue-wiki-local-tests', ADMIN_EMAILS: 'admin@example.test',
     }, context)

@@ -34,10 +34,11 @@ export interface DocumentItem {
   document: string | null
   fileId: string | null
   imageIds: string[]
-  footnotes: (FootnoteLink & { title: string })[]
+  footnotes: (FootnoteLink & { title: string; version?: string })[]
 }
 
 export interface EquipmentDetail extends EquipmentSummary {
+  revisionId?: string
   serviceLife: number | null
   updatedAt: string
   categoryPath: string

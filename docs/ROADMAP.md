@@ -1,6 +1,6 @@
 # 구조위키 개발계획 및 진행현황
 
-STEP 3-8에서 **관리자 편집과 게시**, **PDF와 공통 참고자료**의 로컬 검증을 마쳤다. 실제 운영 인증, Browser Run 및 운영 환경 검증은 사용자 승인 후 진행한다.
+STEP 3-9에서 운영 편의 기능 및 격리 백업·복원을 검증했다. STEP 3-10에서는 사용자 승인 및 운영 설정 확정 후 실제 환경을 검증한다.
 
 | 단계 | 상태 | 작업 범위 | 완료 기준 |
 | --- | --- | --- | --- |
@@ -9,7 +9,7 @@ STEP 3-8에서 **관리자 편집과 게시**, **PDF와 공통 참고자료**의
 | 2. 분류와 공개 열람 | 진행 중 | 원본 PDF에 따른 분류 데이터 구성, 승인된 장비 데이터로 검색·분류·목록·카드·상세 열람 구현, 목차·테마·즐겨찾기·QR 연결 | 원본 번호와 선행 0, 통합검색 대상, 고유 주소 유지, 비공개 장비 제외, PC와 모바일 동작을 검증한다. |
 | 3. 관리자 편집과 게시 | 로컬 검증 완료 | 대시보드 기반, 장비 관리, 제원표 편집·복사, Tiptap 문서, 영상·사진·PDF 관리, 임시저장·미리보기·공개 전환 | 수정본 편집 중 기존 공개본이 유지되는지와 검토 후 교체, 미리보기, 업로드 검증을 확인한다. PDF를 생성하고 검토한 수정본을 게시한다. |
 | 4. PDF와 공통 참고자료 | 로컬 검증 완료 | 공통 자료·각주, PDF 뷰어, 업로드와 웹 작성 두 가지 방식, Browser Run 기반 생성, 개별·통합 PDF 제공 | PC와 모바일 각주 미리보기, 파일 교체 반영, 닫은 뒤 위치 복귀, 뷰어 기능, 공개 시 생성·저장 및 A4 서식을 검증한다. |
-| 5. 운영 기능과 안정화 | 예정 | 오류·수정 요청과 스팸 방지, 조회수 통계, 수정이력·이전 버전 복원, 휴지통, 백업·복원, 환경설정 | 기능 오류와 권한 우회 여부, 개인정보 수집 범위, 복구 절차, 공개 가능 자료와 예상 사용량·과금 위험을 확인한다. |
+| 5. 운영 기능과 안정화 | 로컬 검증 완료 | 오류·수정 요청과 스팸 방지, 조회수 통계, 수정이력·이전 버전 복원, 휴지통, 백업·복원, 환경설정 | 기능 오류와 권한 우회 여부, 개인정보 수집 범위, 복구 절차, 공개 가능 자료와 예상 사용량·과금 위험을 확인한다. |
 | 6. 운영 준비 및 공개 | 예정 | 실제 데이터 및 로고 반영, 운영 설정, 공개 전 최종 검증과 GitHub 검토 | 사용자 승인 후 운영환경에 배포하고, 공개 페이지·자료·관리자 권한과 기존 고유 주소를 확인한다. |
 
 ## 후속 작업에 필요한 자료
@@ -112,3 +112,27 @@ STEP 3-8에서 **관리자 편집과 게시**, **PDF와 공통 참고자료**의
 | PDF 뷰어 | [PC](screenshots/pdf-step38-viewer-desktop.png) · [모바일](screenshots/pdf-step38-viewer-mobile.png) |
 | 각주 미리보기 | [PC](screenshots/pdf-step38-footnote-desktop.png) · [모바일](screenshots/pdf-step38-footnote-mobile.png) |
 | 게시 후 장비 상세 | [화면](screenshots/pdf-step38-published-detail.png) |
+
+### STEP 3-9 · 운영 편의 기능 및 유지관리 체계 구축
+
+2026-12-08. 즐겨찾기, 오류 접수와 처리, QR 발급, 통계, 수정이력·휴지통, 백업과 환경설정을 연결했다. [운영 절차](OPERATIONS.md) · [백업과 복구 절차](BACKUP.md)
+
+- **통과** · `typecheck`, `lint`, `build`, `check:data`, `check:public`, `check:admin`, `check:content`, `check:pdf`, `check:operations`.
+- **통과** · 로컬 Chromium에서 PC 1,440px와 모바일 390px 화면, 즐겨찾기 유지 및 비공개 접근, QR 이미지 디코딩과 A4 라벨 생성을 확인했다. 로컬 Workers에서 인증, 접수 반복 제한, 한국 날짜 경계, CSV, 고유 주소를 유지하는 이력·휴지통 복원, 운영 주소가 없는 게시 차단과 참고자료 PDF의 버전별 Range를 검사했다.
+- **통과** · 운영과 분리된 테스트 D1·R2로 백업과 복원, 공개 포인터·슬러그·수정이력 비교, R2 체크섬 비교, 손상·누락 및 다른 스키마를 검증했다.
+- **실패 후 재검증 통과** · 초기 검사에서 브라우저 테스트가 PC와 모바일에 동일한 저장소를 사용했고, 과거 데이터에서 휴지통에 잔류한 공개 포인터로 복원이 차단됐다. 테스트 저장소를 분리하고 복원 배치에서 해당 포인터를 제거하도록 수정했다.
+- **미실행** · 운영 Access·D1·R2, 실제 Turnstile, Browser Run 운영 한도, 운영 데이터의 백업·복구와 부착 환경에서의 인쇄물 스캔. 운영 배포와 유료 기능도 미실행이다.
+
+| 화면 | PC | 모바일 |
+| --- | --- | --- |
+| 즐겨찾기 | [PC](screenshots/ops-favorites-desktop.png) | [모바일](screenshots/ops-favorites-mobile.png) |
+| 오류 및 수정 요청 접수 | [PC](screenshots/ops-correction-desktop.png) | [모바일](screenshots/ops-correction-mobile.png) |
+| 관리자 수정 요청 관리 | [PC](screenshots/ops-requests-desktop.png) | [모바일](screenshots/ops-requests-mobile.png) |
+| QR코드 발급 | [PC](screenshots/ops-qr-desktop.png) | [모바일](screenshots/ops-qr-mobile.png) |
+| A4 QR 라벨 | [PC](screenshots/ops-qr-print-desktop.png) | [모바일](screenshots/ops-qr-print-mobile.png) |
+| 조회수 통계 | [PC](screenshots/ops-statistics-desktop.png) | [모바일](screenshots/ops-statistics-mobile.png) |
+| 대시보드 | [PC](screenshots/ops-dashboard-desktop.png) | [모바일](screenshots/ops-dashboard-mobile.png) |
+| 수정이력 및 복원 | [PC](screenshots/ops-history-desktop.png) | [모바일](screenshots/ops-history-mobile.png) |
+| 휴지통 | [PC](screenshots/ops-trash-desktop.png) | [모바일](screenshots/ops-trash-mobile.png) |
+| 백업 관리 | [PC](screenshots/ops-backup-desktop.png) | [모바일](screenshots/ops-backup-mobile.png) |
+| 환경설정 | [PC](screenshots/ops-settings-desktop.png) | [모바일](screenshots/ops-settings-mobile.png) |

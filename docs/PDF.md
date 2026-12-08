@@ -46,3 +46,7 @@ npm run check:pdf
 등록 PDF는 각각 25 MiB, 160쪽으로 제한합니다. 한 수정본은 웹 작성 PDF 12개, 사진 합계 12 MiB, 병합 입력과 생성 결과 각각 합계 24 MiB, 통합본 160쪽을 상한으로 합니다. R2 저장 및 D1 연결 전에 PDF 파싱, 쪽수 및 SHA-256 검사를 적용합니다.
 
 2026-12-08에 확인한 Workers Free의 Browser Run 한도는 하루 10분, 동시 세션 3개, 새 세션 20초당 1개입니다. 서비스에서는 전체 동시 생성 1건, 새 작업 간격 21초, 브라우저 인쇄 제한 50초 및 D1 작업 만료 90초를 사용합니다. 브라우저 실행 시간은 `pdf_generation_jobs.browser_ms`에 기록하며 일일 처리에 여유분을 두고 신규 작업을 제한합니다. 계정의 다른 브라우저 작업도 Cloudflare 한도를 공유하므로 운영에서는 대시보드에서 실제 사용량과 종료 사유를 확인합니다. [Cloudflare Browser Run 한도](https://developers.cloudflare.com/browser-run/limits/) · [요금](https://developers.cloudflare.com/browser-run/pricing/) · [Puppeteer 설정](https://developers.cloudflare.com/browser-run/puppeteer/)
+
+## STEP 3-9 운영 게시 보완
+
+운영에서는 확정 HTTPS 출처가 필요합니다. 생성 작업에 서비스 출처를 기록하고, 게시 요청에서 현재 출처와 일치하는지 확인합니다. 이전 주소가 포함된 작업은 새 PDF를 생성해 검토해야 합니다. 참고자료 PDF 뷰어의 범위 요청은 열람 시 확보한 공개 버전을 지정합니다. 공개 버전이 교체되면 그 주소에서 이전 파일 범위를 반환하지 않으며, 뷰어는 열린 참고자료의 공개 상태를 주기적으로 확인합니다. 버전이 바뀌면 열람을 중단하고 새로고침을 안내합니다. [운영 검증 목록](OPERATIONS.md)

@@ -1,3 +1,4 @@
+import { FavoriteButton, useSiteSettings } from './VisitorTools'
 import { useState } from 'react'
 import { Grid2X2, List, ImageOff } from 'lucide-react'
 import { filePath, type EquipmentSummary } from '../../shared/public-equipment'
@@ -26,14 +27,16 @@ export function EquipmentResults({ equipment, emptyTitle, emptyDescription }: {
   emptyTitle: string
   emptyDescription: string
 }) {
-  const [view, setView] = useState<'cards' | 'list'>(() => {
+  const settings = useSiteSettings()
+  const [preferred, setView] = useState<'cards' | 'list' | null>(() => {
     try {
-      return localStorage.getItem(preference) === 'list' ? 'list' : 'cards'
+      return localStorage.getItem(preference) === 'list' ? 'list' : localStorage.getItem(preference) === 'cards' ? 'cards' : null
     } catch {
-      return 'cards'
+      return null
     }
   })
-  const select = (value: typeof view) => {
+  const view = preferred ?? settings.view
+  const select = (value: 'cards' | 'list') => {
     setView(value)
     try {
       localStorage.setItem(preference, value)
@@ -68,6 +71,7 @@ export function EquipmentResults({ equipment, emptyTitle, emptyDescription }: {
                   </dl>
                 </div>
               </a>
+              <FavoriteButton slug={item.slug} />
             </li>
           ))}
         </ul>}

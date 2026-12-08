@@ -1,3 +1,4 @@
+import { FavoritesPage } from './VisitorTools'
 import { ReferencePage } from './ReferencePage'
 import { ArrowLeft } from 'lucide-react'
 import { CategoryResults, SearchResults } from './EquipmentListings'
@@ -5,6 +6,7 @@ import { EquipmentPage } from './EquipmentPage'
 import { searchPath } from './public-paths'
 
 export function PublicPage({ path, query }: { path: string; query: string }) {
+  if (path === '/favorites') return <FavoritesPage />
   if (path === searchPath) return <SearchResults query={query} />
   const category = /^\/categories\/(\d+(?:-\d+){0,3})$/.exec(path)
   if (category) return <CategoryResults path={category[1]} />
@@ -21,7 +23,7 @@ export function PublicPage({ path, query }: { path: string; query: string }) {
     description = '장비 즐겨찾기 기능은 준비 중입니다.'
   } else if (path === '/corrections') {
     title = '오류 및 수정 요청'
-    description = '오류 신고 및 수정 요청 접수 기능은 준비 중입니다.'
+    description = '공개 장비 상세에서 오류 및 수정 요청을 제출할 수 있습니다.'
   }
 
   return (

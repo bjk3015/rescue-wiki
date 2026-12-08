@@ -1,3 +1,5 @@
+import { CorrectionForm, FavoriteButton, useRecordView, useSiteSettings } from './VisitorTools'
+import { referenceFile } from '../../shared/operations'
 import { PdfActions, PdfDialog, type PdfResource } from '../pdf/PdfDialog'
 import { pdfName } from '../../shared/pdf'
 import { ChevronDown, ExternalLink } from 'lucide-react'
@@ -46,7 +48,10 @@ function SectionContent({ section, item, assetPath, readPdf }: { section: typeof
       {document.source && <p className="muted">{document.source}</p>}
       {document.description && <p>{document.description}</p>}
       {document.document && <SafeDocument document={document.document} imageIds={document.imageIds} assetPath={assetPath} footnotes={document.footnotes}
-        openReference={(id, title) => readPdf({ title, name: pdfName(title), source: `/api/references/${encodeURIComponent(id)}/pdf`, reference: true })} />}
+        openReference={(id, title) => {
+          const note = document.footnotes.find(entry => entry.referenceId === id)
+          readPdf({ title, name: pdfName(title), source: note?.version ? referenceFile(id,note.version) : `/api/references/${encodeURIComponent(id)}/pdf`, reference: true })
+        }} />}
       {document.fileId && <PdfActions resource={resource(item, document.title, assetPath(document.fileId))}
         open={() => readPdf(resource(item, document.title, assetPath(document.fileId!)))} />}
     </li>
@@ -116,6 +121,11 @@ export function EquipmentArticle({ item, assetPath = filePath }: { item: Equipme
 
 export function EquipmentPage({ slug }: { slug: string }) {
   const result = usePublicData<EquipmentDetail>(`/api/equipment/${slug}`)
-  return result.status === 'ready' ? <EquipmentArticle item={result.data} />
+  const settings = useSiteSettings()
+  const [report,setReport] = useState(false)
+  useRecordView(slug,result.status === 'ready')
+  return result.status === 'ready' ? <div className="public-stack"><div className="document-actions">
+    <FavoriteButton slug={slug} />{settings.corrections && <button className="button button-quiet" aria-expanded={report} onClick={() => setReport(!report)}>오류 및 수정 요청</button>}
+    </div>{report && settings.corrections && <CorrectionForm item={result.data} siteKey={settings.turnstileKey} />}<EquipmentArticle item={result.data} /></div>
     : <LoadNotice status={result.status} missing="장비를 찾을 수 없습니다" />
 }

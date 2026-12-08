@@ -90,3 +90,7 @@ ON CONFLICT (equipment_id) DO UPDATE SET
 [0004_pdf_publishing.sql](../migrations/0004_pdf_publishing.sql)은 생성 작업, 산출 파일의 쪽수와 공통 참고자료 파일 검사 기록을 추가한다. `pdf_generation_jobs`는 수정본 ID, 편집 버전, 예상 공개본 ID, 참고자료 공개 버전 목록, 상태와 브라우저 시간을 저장한다. `pdf_generated_files`는 산출물을 작업 및 콘텐츠에 연결한다. 연결할 수 없거나 업로드가 끝나지 않은 파일에는 `equipment_assets` 또는 `reference_asset_checks`에 정리 후보 표시를 남긴다.
 
 게시 전에 자료 승인 상태와 스토리지 존재 여부를 다시 확인한다. 단일 게시 SQL은 `publishable_equipment_revisions`, 편집 버전, 현재 포인터와 검토 작업의 파일 집합을 조건으로 사용한다. 기존 게시 트리거가 같은 문장에서 수정본을 봉인한다. [PDF 생성·게시 절차](PDF.md)
+
+## STEP 3-9 운영 데이터
+
+`0005_operations.sql`은 요청 구역과 처리 메모, 단기 접수 및 조회 중복 제어, 백업 기록과 PDF 생성 당시의 서비스 출처를 추가한다. 조회수는 `Asia/Seoul` 일별 집계를 사용한다. 백업은 D1 스냅샷과 불변 R2 파일의 크기·SHA-256을 검사한다. [백업과 검증 복원](BACKUP.md)

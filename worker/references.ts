@@ -152,10 +152,10 @@ export async function publicReference(request: Request, url: URL, env: PublicEnv
   const [, id, pdf] = match
   const db = env.DB.withSession('first-primary')
   if (!pdf) {
-    const version = await db.prepare(`SELECT title,source,description FROM public_reference_versions WHERE reference_id = ?`).bind(id).first()
+    const version = await db.prepare(`SELECT id AS version,title,source,description FROM public_reference_versions WHERE reference_id = ?`).bind(id).first()
     return version ? json(version) : missing()
   }
   const asset = await db.prepare(`SELECT a.object_key,a.media_type,a.size_bytes,a.original_name FROM public_reference_versions v
-    JOIN assets a ON a.id=v.asset_id WHERE v.reference_id=?`).bind(id).first<StoredFile>()
+    JOIN assets a ON a.id=v.asset_id WHERE v.reference_id=? AND (?2 IS NULL OR v.id=?2)`).bind(id,url.searchParams.get('version')).first<StoredFile>()
   return asset ? serveFile(env.FILES, asset, request, url) : missing()
 }

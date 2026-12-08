@@ -58,7 +58,7 @@ async function category(db: D1DatabaseSession, path: string) {
 async function detail(db: D1DatabaseSession, slug: string) {
   const [base, specs, items, videos] = await db.batch([
     db.prepare(`${categoryPaths} ${summary}, p.path AS categoryPath,
-      e.service_life_years AS serviceLife, e.updated_at AS updatedAt,
+      e.id AS revisionId, e.service_life_years AS serviceLife, e.updated_at AS updatedAt,
       (SELECT a.id FROM content_items c JOIN public_asset_ids a ON a.id=c.generated_asset_id
         WHERE c.section='combined' AND c.revision_id=e.id) AS combinedId
       ${publicRows} WHERE e.public_slug = ?`).bind(slug),
@@ -68,7 +68,7 @@ async function detail(db: D1DatabaseSession, slug: string) {
     db.prepare(`SELECT c.id, c.section, c.title, c.source, c.description, c.document_json AS document,
       a.id AS fileId, (SELECT json_group_array(i.asset_id) FROM content_images i
         JOIN public_asset_ids ia ON ia.id = i.asset_id WHERE i.content_id = c.id) AS images,
-      (SELECT json_group_array(json_object('anchor',f.anchor_id,'referenceId',f.reference_id,'title',v.title))
+      (SELECT json_group_array(json_object('anchor',f.anchor_id,'referenceId',f.reference_id,'title',v.title,'version',v.id))
         FROM footnotes f JOIN public_reference_versions v ON v.reference_id=f.reference_id WHERE f.content_id=c.id) AS notes
       FROM content_items c JOIN public_equipment e ON e.id = c.revision_id
       LEFT JOIN public_asset_ids a ON a.id = coalesce(c.uploaded_asset_id, c.generated_asset_id)

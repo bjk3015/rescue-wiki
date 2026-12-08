@@ -17,7 +17,9 @@
     "check:public": "node --test scripts/check-public-equipment.mjs",
     "check:admin": "node --test scripts/check-admin.mjs",
     "check:content": "node --test scripts/check-content.mjs",
-    "check:pdf": "node --experimental-strip-types --test scripts/check-pdf.mjs"
+    "check:pdf": "node --experimental-strip-types --test scripts/check-pdf.mjs",
+    "backup:restore": "node --experimental-strip-types scripts/restore-backup.mjs",
+    "check:operations": "node --experimental-strip-types --test scripts/check-operations.mjs"
   },
   "dependencies": {
     "@cloudflare/puppeteer": "2.0.1",

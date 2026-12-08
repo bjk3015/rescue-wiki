@@ -81,14 +81,41 @@ export default function PdfViewer({ resource }: { resource: PdfResource }) {
       standardFontDataUrl: '/pdf-assets/standard_fonts/', wasmUrl: '/pdf-assets/wasm/', maxImageSize: 16_000_000 })
     source.promise.then((data) => { if (alive) setPdf(data) }, () => {
       if (alive) {
-        setLoadError('PDF를 열 수 없습니다. 파일의 공개 상태 또는 관리자 인증을 확인하세요.')
+        setLoadError(resource.reference ? '참고자료를 열 수 없습니다. 닫은 뒤 페이지를 새로고침하여 최신 공개 자료를 여세요.' : 'PDF를 열 수 없습니다. 파일의 공개 상태 또는 관리자 인증을 확인하세요.')
         if (resource.source.startsWith('/api/admin/')) void fetch('/api/admin/session', { redirect: 'manual' }).then((result) => {
           if (result.status === 401 || result.type === 'opaqueredirect') window.dispatchEvent(new Event('admin-expired'))
         }).catch(() => {})
       }
     })
-    return () => { alive = false; searchGeneration.current++; void source.destroy().catch(() => {}) }
-  }, [resource.source])
+    const controller = new AbortController()
+    async function checkReference() {
+      if (!alive || document.visibilityState !== 'visible') return
+      try {
+        const response = await fetch(resource.source, { method: 'HEAD', cache: 'no-store', signal: controller.signal })
+        if (!alive || response.status !== 404) return
+        alive = false
+        searchGeneration.current++
+        setSearching(false)
+        setPdf(undefined)
+        setLinks([])
+        setLoadError('공개 참고자료 버전이 변경되었습니다. 미리보기를 닫고 페이지를 새로고침하세요.')
+        void source.destroy().catch(() => {})
+      } catch { /* 다음 조회에서 공개 상태를 다시 확인한다. */ }
+    }
+    const pinned = resource.source.startsWith('/api/references/') && resource.source.includes('?version=')
+    const timer = pinned ? window.setInterval(() => void checkReference(), 15000) : undefined
+    const onVisibility = () => void checkReference()
+    if (pinned) document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      const wasAlive = alive
+      alive = false
+      searchGeneration.current++
+      controller.abort()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange',onVisibility)
+      if (wasAlive) void source.destroy().catch(() => {})
+    }
+  }, [resource.source, resource.reference])
 
   useEffect(() => {
     const node = viewport.current!
@@ -132,7 +159,7 @@ export default function PdfViewer({ resource }: { resource: PdfResource }) {
         }))
         setLoadingPage(false)
       } catch {
-        if (!cancelled) { setRenderError('이 페이지를 표시할 수 없습니다.'); setLoadingPage(false) }
+        if (!cancelled) { setRenderError(resource.reference ? '참고자료의 최신 버전을 확인하려면 페이지를 새로고침하세요.' : '이 페이지를 표시할 수 없습니다.'); setLoadingPage(false) }
       }
     }
     void draw()
@@ -228,7 +255,7 @@ export default function PdfViewer({ resource }: { resource: PdfResource }) {
     <div className="pdf-scroll" ref={viewport} tabIndex={0} aria-label="PDF 페이지 영역">
       {(loadError || renderError) && <p className="pdf-notice" role="alert">{loadError || renderError}</p>}
       {!loadError && !renderError && loadingPage && <p className="pdf-notice" role="status">PDF 페이지를 불러오는 중…</p>}
-      <div className="pdf-sheet" hidden={!pdf || Boolean(renderError) || loadingPage}>
+      <div className="pdf-sheet" hidden={!pdf || Boolean(loadError || renderError) || loadingPage}>
         <canvas ref={canvas} aria-label={`${page}쪽 PDF`} />
         {links.map((link, index) => <a key={index} href={link.href} target="_blank" rel="noreferrer noopener"
           aria-label={link.href} title={link.href} style={{ left: link.left, top: link.top, width: link.width, height: link.height }} />)}

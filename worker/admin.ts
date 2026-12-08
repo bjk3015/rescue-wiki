@@ -1,3 +1,5 @@
+import { adminBackup } from './backup'
+import { adminOperations, type OperationsEnv } from './operations'
 import { pdfPublishing } from './pdf-publishing'
 import type { WithPrinter } from './browser-print'
 import { adminReferences } from './references'
@@ -6,11 +8,11 @@ import { loadContent } from './content-data'
 import { verifyAccess, type AccessConfig, type AdminIdentity } from './admin-auth'
 import {
   adminAsset, categories, changeVisibility, createEquipment, dashboard, duplicateEquipment,
-  equipmentDetail, listEquipment, preview, problem, readBasic, readJson, saveEquipment,
+  equipmentDetail, listEquipment, preview, problem, readBasic, readJson, saveEquipment, revisionList, restoreRevision, trashList, restoreTrash,
 } from './admin-data'
 import { json, type PublicEnv } from './public-equipment'
 
-export interface Env extends PublicEnv, AccessConfig {
+export interface Env extends PublicEnv, AccessConfig, OperationsEnv {
   ASSETS: Fetcher
   BROWSER?: Fetcher
   PUBLIC_SITE_ORIGIN?: string
@@ -43,6 +45,9 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
   const db = env.DB.withSession('first-primary')
   const path = url.pathname.replace(/\/$/, '')
   if (/^\/api\/admin\/references(?:\/|$)/.test(path)) return adminReferences(db, env.FILES, request, url, identity.sub, path.replace(/%3A/gi, ':'))
+  if (/^\/api\/admin\/backup(?:\/|$)/.test(path)) return await adminBackup(db,env.FILES,request,path) ?? problem(404,'백업 경로를 찾을 수 없습니다.')
+  const operations = await adminOperations(db, env, request, url, identity.sub, path)
+  if (operations) return operations
   if (method === 'GET') {
     if (path === '/api/admin/session') return json(identity)
     if (path === '/api/admin/files') return listAssets(db, url.searchParams)
@@ -55,6 +60,12 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
     const input = await readBasic(request, db)
     return input ? createEquipment(db, input.basic, identity.sub) : problem(400, '입력값을 확인하세요.')
   }
+  if (path === '/api/admin/trash' && method === 'GET') return trashList(db,url.searchParams.get('q') ?? '')
+  const removed = /^\/api\/admin\/trash\/([\w-]+)$/.exec(path)
+  if (removed && method === 'POST') return restoreTrash(db,removed[1])
+  const history = /^\/api\/admin\/equipment\/([\w-]+)\/history(?:\/([\w-]+))?$/.exec(path)
+  if (history && method === 'GET') return history[2] ? preview(db,history[1],false,null,history[2]) : revisionList(db,history[1])
+  if (history?.[2] && method === 'POST') return restoreRevision(db,history[1],history[2],identity.sub)
   const match = /^\/api\/admin\/equipment\/([\w-]+)(?:\/(preview|files|duplicate|unpublish|trash|publish|pdf))?(?:\/([\w-]+))?$/.exec(path)
   if (!match) return problem(404, '경로를 찾을 수 없습니다.')
   const [, id, action, assetId] = match

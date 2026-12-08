@@ -97,3 +97,19 @@
 .reference-search input { width: 100%; padding: .6rem .7rem; border: 1px solid var(--control-line); border-radius: .5rem; background: var(--color-surface); }
 .reference-editor { display: grid; gap: .8rem; }
 .content-editable sup[data-footnote]::after { content: '[' attr(data-footnote) ']'; color: var(--accent); font-weight: 700; }
+
+.operation-url, .operations-message { overflow-wrap: anywhere; white-space: pre-wrap; }
+.operations-form .operation-check { display: flex; align-items: center; gap: .5rem; }
+.operation-check input { width: auto; }
+.qr-results { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(15rem,100%),1fr)); gap: .75rem; }
+.operations-label-sheet { display: none; }
+.stats-bar { display: grid; grid-template-columns: 7rem 1fr auto; gap: .6rem; align-items: center; }
+.stats-bar meter { width: 100%; height: 1.1rem; }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  .print-qr :is(.site-header,.site-footer,.skip-link,.admin-sidebar,.admin-title,.operations-form,.qr-results) { display: none !important; }
+  .print-qr :is(.site-main,.admin-shell,.admin-stack) { display: block; width: auto; margin: 0; padding: 0; max-width: none; }
+  .print-qr .operations-label-sheet { display: grid; gap: 2mm; color: black; background: white; }
+  .operations-label { break-inside: avoid; border: 1px solid black; padding: 2mm; text-align: center; overflow-wrap: anywhere; }
+  .operations-label img { display: block; max-width: 100%; height: auto; margin: auto; }
+}

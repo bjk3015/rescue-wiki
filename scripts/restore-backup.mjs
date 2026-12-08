@@ -1,0 +1,73 @@
+import { Buffer } from 'node:buffer'
+import { createHash } from 'node:crypto'
+import { readFile, stat } from 'node:fs/promises'
+import process from 'node:process'
+import console from 'node:console'
+import { backupLimit, backupSchema, backupTables, backupVersion } from '../shared/backup-format.ts'
+import { startAdminHarness } from './fixtures/admin-harness.mjs'
+
+const hash = data => createHash('sha256').update(data).digest('hex')
+const invariant = (condition, message) => { if (!condition) throw new Error(message) }
+
+export async function restoreBackup(file, apply = false) {
+  invariant((await stat(file)).size <= backupLimit,'백업 크기 한도를 초과했습니다.')
+  const archive = JSON.parse(await readFile(file,'utf8'))
+  invariant(archive?.version === backupVersion && archive.schema === backupSchema && Number.isFinite(Date.parse(archive.createdAt)), '백업 형식 또는 스키마 버전이 일치하지 않습니다.')
+  invariant(Object.keys(archive.tables).length === backupTables.length && backupTables.every(table => Array.isArray(archive.tables[table]) && archive.tables[table].length <= 2000), '백업 테이블 목록이 일치하지 않습니다.')
+  invariant(Array.isArray(archive.files),'파일 목록이 누락되었습니다.')
+  const assets = new Map(archive.tables.assets.filter(asset => asset.access_state !== 'pending').map(asset => [asset.object_key,asset]))
+  const files = new Map()
+  for (const file of archive.files) {
+    const data = Buffer.from(file.data,'base64')
+    const asset = assets.get(file.key)
+    invariant(asset && !files.has(file.key) && /^[\w./-]+$/.test(file.key) && !file.key.split('/').includes('..')
+      && file.data === data.toString('base64') && file.size === data.length && file.size === asset.size_bytes
+      && file.sha256 === asset.sha256 && file.sha256 === hash(data), '파일 목록, 크기 또는 체크섬이 일치하지 않습니다.')
+    files.set(file.key,data)
+  }
+  invariant(files.size === assets.size,'백업에 필요한 파일이 누락되었습니다.')
+  const totals = Object.fromEntries(backupTables.map(table => [table,archive.tables[table].length]))
+  const summary = { target:'격리된 임시 D1·R2', createdAt:archive.createdAt,tables:totals,files:files.size }
+  if (!apply) return summary
+  const {env,close} = await startAdminHarness()
+  try {
+    const db = env.DB
+    const triggers = (await db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' ORDER BY name").all()).results
+    const statements = [db.prepare('PRAGMA defer_foreign_keys=ON'),
+      ...triggers.map(trigger => db.prepare(`DROP TRIGGER "${trigger.name.replaceAll('"','""')}"`)),
+      db.prepare('DELETE FROM categories')]
+    for (const table of backupTables) {
+      const keys = (await db.prepare(`PRAGMA table_xinfo(${table})`).all()).results.filter(column => column.hidden === 0).map(column => column.name)
+      for (const row of archive.tables[table]) {
+        invariant(row && Object.keys(row).filter(key => keys.includes(key)).length === keys.length
+          && keys.every(key => row[key] === null || ['string','number'].includes(typeof row[key])), '테이블 열 또는 자료형이 맞지 않습니다.')
+      }
+      for (let index=0;index<archive.tables[table].length;index+=20) {
+        const rows = archive.tables[table].slice(index,index+20)
+        statements.push(db.prepare(`INSERT INTO ${table} (${keys.map(key => '"' + key + '"').join(',')})
+          SELECT ${keys.map(key => "json_extract(value,'$." + key + "')").join(',')} FROM json_each(?)`).bind(JSON.stringify(rows)))
+      }
+    }
+    statements.push(...triggers.map(trigger => db.prepare(trigger.sql)))
+    // This database has only the migration seed and is destroyed on both success and failure.
+    await db.batch(statements)
+    for (const [key,data] of files) {
+      await env.FILES.put(key,data,{sha256:hash(data)})
+      const restored = await env.FILES.get(key)
+      invariant(restored && hash(Buffer.from(await restored.arrayBuffer())) === hash(data),'복원된 파일의 체크섬이 다릅니다.')
+    }
+    for (const table of backupTables) {
+      const restored = (await db.prepare(`SELECT * FROM ${table}`).all()).results
+      const ordered = rows => rows.map(row => JSON.stringify(Object.entries(row).sort())).sort()
+      invariant(JSON.stringify(ordered(restored)) === JSON.stringify(ordered(archive.tables[table])), '복원된 데이터가 다릅니다.')
+    }
+    invariant(!(await db.prepare('PRAGMA foreign_key_check').all()).results.length,'참조 무결성을 확인하세요.')
+    return {...summary,verified:true}
+  } finally { await close() }
+}
+
+if (process.argv[1]?.endsWith('/restore-backup.mjs')) {
+  const [file,flag] = process.argv.slice(2)
+  if (!file || (flag && flag !== '--confirm-isolated')) throw new Error('사용법: npm run backup:restore -- 파일 [--confirm-isolated]')
+  console.log(JSON.stringify(await restoreBackup(file,flag === '--confirm-isolated'),null,2))
+}

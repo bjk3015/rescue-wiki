@@ -173,6 +173,7 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
     <header className="admin-title"><div>
       <a href="/admin/equipment">장비 관리</a>
       <h1>{item ? '장비 수정' : '신규 장비 등록'}</h1>
+      {item && <a href={editUrl(item.id) + '/history'}>수정이력</a>}
     </div></header>
     {item && omitted > 0 && <p role="status">복제 완료. 대표사진, 본문 사진 또는 업로드 PDF 연결 {omitted}건은 새 장비에서 제외되었습니다.</p>}
     {item && <section className="card admin-panel admin-versions" aria-label="장비 공개 상태">

@@ -1,7 +1,9 @@
+import { approveAsset, listAssets, uploadAsset } from './content-assets'
+import { loadContent } from './content-data'
 import { verifyAccess, type AccessConfig, type AdminIdentity } from './admin-auth'
 import {
   adminAsset, categories, changeVisibility, createEquipment, dashboard, duplicateEquipment,
-  equipmentDetail, listEquipment, preview, problem, readBasic, saveEquipment,
+  equipmentDetail, listEquipment, preview, problem, readBasic, readJson, saveEquipment,
 } from './admin-data'
 import { json, type PublicEnv } from './public-equipment'
 
@@ -37,6 +39,7 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
   const path = url.pathname.replace(/\/$/, '')
   if (method === 'GET') {
     if (path === '/api/admin/session') return json(identity)
+    if (path === '/api/admin/files') return listAssets(db, url.searchParams)
     if (path === '/api/admin/dashboard') return dashboard(db)
     if (path === '/api/admin/categories') return categories(db)
     if (path === '/api/admin/equipment') return listEquipment(db, url.searchParams)
@@ -50,18 +53,23 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
   if (!match) return problem(404, '경로를 찾을 수 없습니다.')
   const [, id, action, assetId] = match
   const published = url.searchParams.get('version') === 'published'
-  if (action === 'files' && assetId && method === 'GET') return adminAsset(db, env.FILES, id, assetId, published)
+  if (action === 'files' && assetId && method === 'GET') return adminAsset(db, env.FILES, id, assetId, published, url.searchParams.has('download'))
+  if (action === 'files' && assetId && method === 'POST') return approveAsset(db, env.FILES, id, assetId, url.searchParams)
+  if (action === 'files' && !assetId && method === 'POST') return uploadAsset(db, env.FILES, request, id, url.searchParams)
   if (assetId) return problem(404, '경로를 찾을 수 없습니다.')
   if (action === 'preview' && method === 'GET') return preview(db, id, published)
   if (!action && method === 'GET') {
     const item = await equipmentDetail(db, id)
-    return item ? json({ ...item, aliases: JSON.parse(item.aliases), publishable: Boolean(item.publishable) })
+    return item ? json({ ...item, aliases: JSON.parse(item.aliases), publishable: Boolean(item.publishable), content: await loadContent(db, item.revisionId, item.coverId) })
       : problem(404, '장비를 찾을 수 없습니다.')
   }
   if (!action && method === 'PUT') return saveEquipment(db, id, request, identity.sub)
-  if (method === 'POST' && action === 'duplicate') return duplicateEquipment(db, id, identity.sub)
-  if (method === 'POST' && action && ['publish', 'unpublish', 'trash'].includes(action)) {
-    return changeVisibility(db, id, action)
+  if (method === 'POST' && action && ['duplicate', 'publish', 'unpublish', 'trash'].includes(action)) {
+    const expected = await readJson(request, 24_000)
+    if (!expected || typeof expected.revisionId !== 'string' || !Number.isSafeInteger(expected.editVersion))
+      return problem(400, '수정본 ID와 편집 버전을 확인하세요.')
+    return action === 'duplicate' ? duplicateEquipment(db, id, identity.sub, expected)
+      : changeVisibility(db, id, action, expected)
   }
   return problem(405, '지원하지 않는 요청 방식입니다.')
 }

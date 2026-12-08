@@ -1,3 +1,4 @@
+import { loadContent, validateContent, writeContent } from './content-data'
 import type { AdminDetail, BasicEquipment } from '../shared/admin-equipment'
 import { type DocumentItem, type EquipmentDetail, youtubeUrl } from '../shared/public-equipment'
 import { categoryPaths, json } from './public-equipment'
@@ -69,7 +70,7 @@ export async function equipmentDetail(db: D1DatabaseSession, id: string) {
 const textValue = (value: unknown, max: number): value is string | null =>
   value === null || (typeof value === 'string' && value.length <= max)
 
-export async function readBasic(request: Request, db: D1DatabaseSession) {
+export async function readJson(request: Request, maxBytes: number) {
   if (request.headers.get('content-type')?.split(';')[0] !== 'application/json' || !request.body) return null
   const reader = request.body.getReader()
   const decoder = new TextDecoder()
@@ -79,14 +80,17 @@ export async function readBasic(request: Request, db: D1DatabaseSession) {
     const { value, done } = await reader.read()
     if (done) break
     size += value.byteLength
-    if (size > 24_000) {
+    if (size > maxBytes) {
       await reader.cancel()
       return null
     }
     raw += decoder.decode(value, { stream: true })
   }
-  let body
-  try { body = JSON.parse(raw + decoder.decode()) } catch { return null }
+  try { return JSON.parse(raw + decoder.decode()) } catch { return null }
+}
+
+export async function readBasic(request: Request, db: D1DatabaseSession) {
+  const body = await readJson(request, request.method === 'PUT' ? 850_000 : 24_000)
   if (!body || typeof body.name !== 'string' || !body.name.trim() || body.name.length > 200
     || !textValue(body.manufacturer, 200) || !textValue(body.model, 200) || !textValue(body.note, 2000)
     || !Number.isSafeInteger(body.categoryId)
@@ -100,7 +104,7 @@ export async function readBasic(request: Request, db: D1DatabaseSession) {
     categoryId: body.categoryId, serviceLife: body.serviceLife,
     aliases: [...new Set<string>(body.aliases.map((alias: string) => alias.trim()).filter(Boolean))],
   }
-  return { basic, revisionId: body.revisionId, editVersion: body.editVersion }
+  return { basic, revisionId: body.revisionId, editVersion: body.editVersion, content: body.content as unknown }
 }
 
 function addAliases(db: D1DatabaseSession, revisionId: string, aliases: string[], exists: string, guard: unknown[]) {
@@ -136,9 +140,9 @@ function copyContent(db: D1DatabaseSession, source: string, target: string, same
     db.prepare(`INSERT INTO video_links SELECT ?2, position, title, source, description, url FROM video_links
       WHERE revision_id = ?1 AND ${exists}`).bind(source, target),
     db.prepare(`INSERT INTO content_items(id, revision_id, section, position, title, source, description,
-        production_mode, document_json, document_schema_version, uploaded_asset_id)
+        production_mode, document_json, document_schema_version, uploaded_asset_id, editor_key)
       SELECT ?2 || ':' || section || ':' || position, ?2, section, position, title, source, description,
-        production_mode, document_json, document_schema_version, uploaded_asset_id
+        production_mode, document_json, document_schema_version, uploaded_asset_id, coalesce(editor_key, id)
       FROM content_items WHERE revision_id = ?1 AND ${exists}
         AND (?3 OR production_mode = 'web')`).bind(source, target, sameEquipment ? 1 : 0),
     db.prepare(`INSERT INTO footnotes SELECT next.id, f.anchor_id, f.reference_id
@@ -161,10 +165,13 @@ export async function saveEquipment(db: D1DatabaseSession, id: string, request: 
   const item = await equipmentDetail(db, id)
   if (!item) return missing()
   if (item.revisionId !== input.revisionId || item.editVersion !== input.editVersion) return conflict()
+  const content = input.content === undefined ? undefined : await validateContent(db, id, item.revisionId, input.content)
+  if (content === null) return problem(400, '제원, 문서, 영상 또는 연결 파일을 확인하세요. 기존 각주가 있는 문서는 앵커를 보존해야 합니다.')
+  const coverId = content === undefined ? item.coverId : content.coverId
   const { basic } = input
   const unchanged = values(basic).every((value, index) => value === values(item)[index])
     && JSON.stringify([...basic.aliases].sort()) === JSON.stringify((JSON.parse(item.aliases) as string[]).sort())
-  if (unchanged) return json({ revisionId: item.revisionId, editVersion: item.editVersion })
+  if (unchanged && !content) return json({ revisionId: item.revisionId, editVersion: item.editVersion })
 
   if (!item.draftId) {
     const target = crypto.randomUUID()
@@ -173,12 +180,13 @@ export async function saveEquipment(db: D1DatabaseSession, id: string, request: 
         (id, equipment_id, revision_no, category_id, name, manufacturer, model, service_life_years,
           change_note, cover_asset_id, editor_id, based_on_revision_id, edit_version)
         SELECT ?, r.equipment_id, (SELECT max(revision_no) + 1 FROM equipment_revisions WHERE equipment_id = m.id),
-          ?, ?, ?, ?, ?, ?, r.cover_asset_id, ?, r.id, 1
+          ?, ?, ?, ?, ?, ?, ?, ?, r.id, 1
         FROM managed m JOIN equipment_revisions r ON r.id = m.revisionId
         WHERE m.id = ? AND m.revisionId = ? AND m.editVersion = ? AND m.draftId IS NULL
-          AND m.publicationId IS ?`).bind(target, ...values(basic), editor, id, item.revisionId, item.editVersion, item.publicationId),
+          AND m.publicationId IS ?`).bind(target, ...values(basic), coverId, editor, id, item.revisionId, item.editVersion, item.publicationId),
       ...copyContent(db, item.revisionId, target, true),
       addAliases(db, target, basic.aliases, 'SELECT 1 FROM equipment_revisions WHERE id = ?', [target]),
+      ...(content ? writeContent(db, target, content, 'id = ?', [target]) : []),
     ])
     return result.meta.changes ? json({ revisionId: target, editVersion: 1 }) : conflict()
   }
@@ -190,20 +198,40 @@ export async function saveEquipment(db: D1DatabaseSession, id: string, request: 
     db.prepare(`DELETE FROM equipment_aliases WHERE revision_id = ? AND EXISTS (${exists})`).bind(item.revisionId, ...guard),
     addAliases(db, item.revisionId, basic.aliases, exists, guard),
     db.prepare(`UPDATE content_items SET generated_asset_id = NULL
-      WHERE revision_id = ? AND generated_asset_id IS NOT NULL AND EXISTS (${exists})`).bind(item.revisionId, ...guard),
+      WHERE revision_id = ? AND generated_asset_id IS NOT NULL AND (section = 'combined' OR ?)
+        AND EXISTS (${exists})`).bind(item.revisionId, Number(!unchanged), ...guard),
+    ...(content ? writeContent(db, item.revisionId, content, condition, guard) : []),
     db.prepare(`UPDATE equipment_revisions SET category_id = ?, name = ?, manufacturer = ?, model = ?,
-      service_life_years = ?, change_note = ?, editor_id = ?, updated_at = CURRENT_TIMESTAMP, edit_version = edit_version + 1
-      WHERE ${condition}`).bind(...values(basic), editor, ...guard),
+      service_life_years = ?, change_note = ?, cover_asset_id = ?, editor_id = ?, updated_at = CURRENT_TIMESTAMP, edit_version = edit_version + 1
+      WHERE ${condition}`).bind(...values(basic), coverId, editor, ...guard),
   ])
   return result.at(-1)?.meta.changes ? json({ revisionId: item.revisionId, editVersion: item.editVersion + 1 }) : conflict()
 }
 
-export async function duplicateEquipment(db: D1DatabaseSession, sourceId: string, editor: string) {
+interface ExpectedEdit { revisionId: string; editVersion: number }
+export const matchesEdit = (item: ExpectedEdit, edit: ExpectedEdit) =>
+  item.revisionId === edit.revisionId && item.editVersion === edit.editVersion
+
+export async function duplicateEquipment(db: D1DatabaseSession, sourceId: string, editor: string, expected: ExpectedEdit) {
   const source = await equipmentDetail(db, sourceId)
   if (!source) return missing()
+  if (!matchesEdit(source, expected)) return conflict()
   const id = crypto.randomUUID()
   const slug = crypto.randomUUID()
   const target = crypto.randomUUID()
+  const sourceContent = await loadContent(db, source.revisionId, source.coverId)
+  let omitted = Number(Boolean(source.coverId)) + sourceContent.documents.filter((item) => item.mode === 'upload').length
+  function removePhotos(node: import('../shared/content-document').ContentNode): import('../shared/content-document').ContentNode {
+    if (!Array.isArray(node.content)) return node
+    return { ...node, content: node.content.filter((child) => {
+      if (child?.type !== 'image') return true
+      omitted++
+      return false
+    }).map(removePhotos) }
+  }
+  const clean = sourceContent.documents.filter((item) => item.document).map((item) => ({
+    key: item.key, document: JSON.stringify(removePhotos(item.document!)),
+  }))
   const [result] = await db.batch([
     db.prepare(`${rows} INSERT INTO equipment(id, public_slug)
       SELECT ?, ? FROM managed WHERE id = ? AND revisionId = ? AND editVersion = ?`)
@@ -214,24 +242,30 @@ export async function duplicateEquipment(db: D1DatabaseSession, sourceId: string
       FROM equipment_revisions WHERE id = ? AND EXISTS (${active})`).bind(target, id, editor, source.revisionId, id),
     addAliases(db, target, JSON.parse(source.aliases), 'SELECT 1 FROM equipment_revisions WHERE id = ?', [target]),
     ...copyContent(db, source.revisionId, target, false),
+    db.prepare(`UPDATE content_items SET document_json = (
+      SELECT value ->> '$.document' FROM json_each(?1) WHERE value ->> '$.key' = editor_key
+    ) WHERE revision_id = ?2 AND production_mode = 'web' AND section <> 'combined'`).bind(JSON.stringify(clean), target),
   ])
-  return result.meta.changes ? json({ id, slug }, 201) : conflict()
+  return result.meta.changes ? json({ id, slug, omitted }, 201) : conflict()
 }
 
-export async function changeVisibility(db: D1DatabaseSession, id: string, action: string) {
-  if (action === 'trash') {
-    const [result] = await db.batch([
-      db.prepare('UPDATE equipment SET deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND deleted_at IS NULL').bind(id),
-      db.prepare('DELETE FROM equipment_publications WHERE equipment_id = ?').bind(id),
-    ])
-    return result.meta.changes ? json({ ok: true }) : missing()
-  }
-  if (action === 'unpublish') {
-    const result = await db.prepare(`DELETE FROM equipment_publications WHERE equipment_id = ? AND EXISTS (${active})`).bind(id, id).run()
-    return result.meta.changes ? json({ ok: true }) : conflict()
-  }
+export async function changeVisibility(db: D1DatabaseSession, id: string, action: string, expected: ExpectedEdit) {
   const item = await equipmentDetail(db, id)
   if (!item) return missing()
+  if (!matchesEdit(item, expected)) return conflict()
+  const guard = `SELECT id FROM managed WHERE id = ? AND revisionId = ? AND editVersion = ?`
+  const args = [id, expected.revisionId, expected.editVersion]
+  if (action === 'trash') {
+    const [result] = await db.batch([
+      db.prepare(`${rows} UPDATE equipment SET deleted_at = CURRENT_TIMESTAMP WHERE id IN (${guard})`).bind(...args),
+      db.prepare('DELETE FROM equipment_publications WHERE equipment_id = ? AND changes() = 1').bind(id),
+    ])
+    return result.meta.changes ? json({ ok: true }) : conflict()
+  }
+  if (action === 'unpublish') {
+    const result = await db.prepare(`${rows} DELETE FROM equipment_publications WHERE equipment_id IN (${guard})`).bind(...args).run()
+    return result.meta.changes ? json({ ok: true }) : conflict()
+  }
   return problem(409, item.publishable
     ? 'PDF 생성 및 검토 기능이 연결된 후 게시할 수 있습니다.'
     : '게시하려면 승인된 통합 PDF와 연결 자료가 필요합니다.')
@@ -266,7 +300,7 @@ export async function preview(db: D1DatabaseSession, id: string, published: bool
   })
 }
 
-export async function adminAsset(db: D1DatabaseSession, files: R2Bucket, id: string, assetId: string, published: boolean) {
+export async function adminAsset(db: D1DatabaseSession, files: R2Bucket, id: string, assetId: string, published: boolean, download = false) {
   const asset = await db.prepare(`${rows}, selected AS (
     SELECT r.id, r.cover_asset_id FROM managed m JOIN equipment_revisions r
       ON r.id = CASE WHEN ?3 THEN m.publicationId ELSE m.revisionId END WHERE m.id = ?1
@@ -277,9 +311,12 @@ export async function adminAsset(db: D1DatabaseSession, files: R2Bucket, id: str
     SELECT asset_id FROM content_images WHERE content_id IN (
       SELECT id FROM content_items WHERE revision_id IN (SELECT id FROM selected)
     )
-  ) SELECT object_key, media_type, size_bytes FROM assets a JOIN linked l ON l.id = a.id
-    WHERE a.id = ?2 AND a.access_state IN ('private', 'approved')`).bind(id, assetId, Number(published))
-    .first<{ object_key: string; media_type: string; size_bytes: number }>()
+  ) SELECT object_key, media_type, size_bytes, original_name FROM assets a
+    WHERE (a.id IN (SELECT id FROM linked) OR (?3 = 0 AND EXISTS (
+      SELECT 1 FROM equipment_assets ea WHERE ea.asset_id = a.id AND ea.equipment_id = ?1
+        AND ea.verified_at IS NOT NULL AND ea.cleanup_candidate_at IS NULL AND EXISTS (SELECT 1 FROM selected)
+    ))) AND a.id = ?2 AND a.access_state IN ('private', 'approved')`).bind(id, assetId, Number(published))
+    .first<{ object_key: string; media_type: string; size_bytes: number; original_name: string }>()
   if (!asset) return missing()
   const object = await files.get(asset.object_key)
   if (!object || object.size !== asset.size_bytes) {
@@ -288,6 +325,7 @@ export async function adminAsset(db: D1DatabaseSession, files: R2Bucket, id: str
   }
   return new Response(object.body, { headers: {
     'Content-Type': asset.media_type, 'Content-Length': String(object.size),
+    'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(asset.original_name).replace(/['()*]/g, (char) => '%' + char.charCodeAt(0).toString(16))}`,
     'Content-Security-Policy': "default-src 'none'; sandbox",
   } })
 }

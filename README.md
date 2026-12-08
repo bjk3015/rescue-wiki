@@ -8,7 +8,7 @@
 
 ## 개발환경
 
-공개 장비 검색·분류·상세 화면과 관리자 대시보드와 장비 관리 화면을 제공합니다. 공개 조회는 Workers의 D1·R2 바인딩을 사용합니다.
+공개 장비 검색·분류·상세 화면과 관리자 대시보드, 장비와 문서 편집, 자료 관리 화면을 제공합니다. 공개 조회는 Workers의 D1·R2 바인딩을 사용합니다.
 
 | 용도 | 기술 |
 | --- | --- |
@@ -51,6 +51,7 @@ npm run build
 npm run check:data
 npm run check:public
 npm run check:admin
+npm run check:content
 npm run preview
 ```
 
@@ -66,7 +67,7 @@ npm run preview
 
 `check:public`은 빌드 결과의 Worker에 요청을 보내고, 격리된 로컬 D1·R2에서 검색·분류·상세·파일 권한을 검증합니다. 검증용 분류와 장비는 테스트 종료 시 폐기합니다.
 
-`check:admin`은 빌드 이후 격리된 로컬 Worker에서 임시 서명키와 D1·R2를 사용해 관리자 인증과 장비 관리를 검증합니다.
+`check:admin`과 `check:content`는 빌드 이후 격리된 로컬 Worker에서 임시 서명키와 D1·R2를 사용합니다. 관리자 인증과 장비 관리, 문서와 파일 검증, 수정본 충돌, 공개본 보호를 확인합니다.
 
 `wrangler.jsonc`의 D1 식별자와 R2 이름은 로컬 개발용입니다. 공개 파일은 승인과 현재 연결을 검사하는 Worker 주소에서 제공합니다. Browser Run을 통한 PDF 생성은 후속 단계에서 연동합니다. 바인딩을 추가하거나 수정한 뒤 `npm run cf:types`로 바인딩 타입을 생성할 수 있습니다. 관리자 API는 Worker에서 Cloudflare Access 서명과 계정 권한을 확인합니다. 로컬 비밀값은 Git에서 제외된 `.dev.vars` 파일을 사용하고 운영 설정 및 데이터는 별도로 관리합니다.
 
@@ -80,3 +81,4 @@ Cloudflare 구성은 [공식 React + Vite 가이드](https://developers.cloudfla
 - [개발계획 및 진행현황](docs/ROADMAP.md)
 - [D1 데이터베이스와 R2 파일 저장소 설계](docs/DATABASE.md)
 - [관리자 인증·장비 관리 설계와 운영 설정 절차](docs/ADMIN.md)
+- [문서 편집 및 자료 관리](docs/CONTENT.md)

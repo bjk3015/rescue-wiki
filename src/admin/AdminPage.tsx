@@ -6,8 +6,9 @@ import type { AdminCategory, AdminDetail, AdminEquipment } from '../../shared/ad
 import type { EquipmentDetail } from '../../shared/public-equipment'
 import { EquipmentArticle } from '../public/EquipmentPage'
 import { EquipmentPhoto } from '../public/EquipmentResults'
-import { assetUrl, editUrl, equipmentApi, mutate, useAdminData } from './admin-client'
+import { adminFetch, assetUrl, editUrl, equipmentApi, mutate, useAdminData } from './admin-client'
 import { EquipmentEditor } from './EquipmentEditor'
+import { MaterialsPage } from './MaterialsPage'
 import './admin.css'
 
 const menus = [
@@ -83,8 +84,8 @@ function EquipmentList({ url }: { url: URL }) {
     setBusy(true)
     setError('')
     try {
-      const response = await mutate<{ id?: string }>(equipmentApi(item.id) + '/' + operation)
-      if (response.id) window.location.assign(editUrl(response.id))
+      const response = await mutate<{ id?: string; omitted?: number }>(equipmentApi(item.id) + '/' + operation, 'POST', { revisionId: item.revisionId, editVersion: item.editVersion })
+      if (response.id) window.location.assign(editUrl(response.id) + (response.omitted ? '?omitted=' + response.omitted : ''))
       else window.location.assign(pageLink(1))
     } catch (reason) {
       setError((reason as Error).message)
@@ -140,10 +141,10 @@ function NewEquipment() {
   return categories?.data ? <EquipmentEditor categories={categories.data} /> : <Notice error={categories?.error} />
 }
 
-function EditEquipment({ id }: { id: string }) {
+function EditEquipment({ id, expired, renew }: { id: string; expired: boolean; renew: () => Promise<void> }) {
   const item = useAdminData<AdminDetail>(equipmentApi(id))
   const categories = useAdminData<AdminCategory[]>('/categories')
-  return item?.data && categories?.data ? <EquipmentEditor key={id} item={item.data} categories={categories.data} />
+  return item?.data && categories?.data ? <EquipmentEditor key={id} item={item.data} categories={categories.data} expired={expired} renew={renew} />
     : <Notice error={item?.error ?? categories?.error} />
 }
 
@@ -162,7 +163,13 @@ export function AdminPage({ url }: { url: URL }) {
   const session = useAdminData<{ email: string; expiresAt: number }>('/session')
   const [expired, setExpired] = useState(false)
   const [error, setError] = useState('')
-  const expiresAt = session?.data?.expiresAt
+  const [renewedExpiry, setRenewedExpiry] = useState<number>()
+  const expiresAt = renewedExpiry ?? session?.data?.expiresAt
+  async function renew() {
+    const next = await adminFetch<{ expiresAt: number }>('/session')
+    setRenewedExpiry(next.expiresAt)
+    setExpired(false)
+  }
   useEffect(() => {
     const expire = () => setExpired(true)
     const check = () => { if (expiresAt && Date.now() >= expiresAt * 1000) expire() }
@@ -187,12 +194,13 @@ export function AdminPage({ url }: { url: URL }) {
   if (path === '/admin') content = <Dashboard />
   else if (path === '/admin/equipment') content = <EquipmentList url={url} />
   else if (path === '/admin/equipment/new') content = <NewEquipment />
+  else if (path === '/admin/materials') content = <MaterialsPage />
   else if (itemRoute) content = itemRoute[2] ? <Preview id={itemRoute[1]} published={url.searchParams.get('version') === 'published'} />
-    : <EditEquipment id={itemRoute[1]} />
+    : <EditEquipment id={itemRoute[1]} expired={expired} renew={renew} />
   else content = <section className="card admin-panel"><h1>{active?.[0] ?? '페이지를 찾을 수 없습니다'}</h1>
     {active && <p className="muted">준비 중입니다.</p>}</section>
 
-  if (expired) return <section className="card admin-panel" role="alert"><h1>관리자 세션이 만료되었습니다</h1>
+  if (expired && (!itemRoute || itemRoute[2])) return <section className="card admin-panel" role="alert"><h1>관리자 세션이 만료되었습니다</h1>
     <a href="/admin">다시 로그인</a></section>
   if (!session?.data) return <Notice error={session?.error} />
   async function logout() {
@@ -206,7 +214,7 @@ export function AdminPage({ url }: { url: URL }) {
       <div className="admin-account"><strong>관리자</strong><span className="muted">{session.data.email}</span></div>
       <nav aria-label="관리자 메뉴">{menus.map(([label, href, Icon], index) =>
         <a key={href} className="button button-quiet" href={href} aria-current={href === active?.[1] ? 'page' : undefined}>
-          <Icon size={17} aria-hidden="true" />{label}{index > 1 && <small>준비 중</small>}
+          <Icon size={17} aria-hidden="true" />{label}{index > 2 && <small>준비 중</small>}
         </a>)}</nav>
       <div className="admin-account-actions">
         <a className="button button-quiet" href="/"><Home size={17} aria-hidden="true" /> 사용자 화면</a>

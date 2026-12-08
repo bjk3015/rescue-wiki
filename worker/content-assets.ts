@@ -1,0 +1,199 @@
+import { decode as decodeJpeg } from 'jpeg-js'
+import { decode as decodePng } from 'fast-png'
+import { PDFDocument, ParseSpeeds } from 'pdf-lib'
+import { problem, equipmentDetail } from './admin-data'
+import { json } from './public-equipment'
+import type { UploadKind } from '../shared/content-document'
+
+const paths: Record<UploadKind, string> = { cover: 'cover', inline_image: 'inline', uploaded_pdf: 'pdf/uploaded' }
+const maxPixels = 8_000_000
+const formats = {
+  'image/jpeg': { suffix: /\.jpe?g$/i, ext: 'jpg', limit: 10 * 1024 ** 2 },
+  'image/png': { suffix: /\.png$/i, ext: 'png', limit: 10 * 1024 ** 2 },
+  'application/pdf': { suffix: /\.pdf$/i, ext: 'pdf', limit: 25 * 1024 ** 2 },
+}
+
+async function readBytes(request: Request, limit: number) {
+  // Let requests just over the limit finish sending so the client can read the 413.
+  // Discard overflow bytes and stop reading if the sender continues past the grace range.
+  const stopAt = limit + 64 * 1024
+  if (!request.body || Number(request.headers.get('content-length')) > stopAt) return null
+  const reader = request.body.getReader()
+  const chunks = []
+  let length = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    length += value.length
+    if (length > stopAt) {
+      await reader.cancel()
+      return null
+    }
+    if (length <= limit) chunks.push(value)
+  }
+  if (length > limit) return null
+  const result = new Uint8Array(length)
+  let offset = 0
+  for (const chunk of chunks) {
+    result.set(chunk, offset)
+    offset += chunk.length
+  }
+  return result
+}
+
+async function validPng(bytes: Uint8Array<ArrayBuffer>) {
+  const signature = [137, 80, 78, 71, 13, 10, 26, 10]
+  if (bytes.length < 45 || !signature.every((byte, i) => bytes[i] === byte)) return false
+  const view = new DataView(bytes.buffer)
+  if (view.getUint32(8) !== 13 || view.getUint32(12) !== 0x49484452) return false
+  const width = view.getUint32(16)
+  const height = view.getUint32(20)
+  if (!width || !height || width * height > maxPixels || bytes[24] > 8 || bytes[28] !== 0) return false
+  const channels = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[bytes[25]]
+  if (!channels) return false
+  const expected = height * (1 + Math.ceil(width * channels * bytes[24] / 8))
+  const data = []
+  let ended = false
+  for (let offset = 8; offset + 12 <= bytes.length;) {
+    const length = view.getUint32(offset)
+    const end = offset + length + 12
+    const type = view.getUint32(offset + 4)
+    if (end > bytes.length) return false
+    if (type === 0x49444154) data.push(bytes.subarray(offset + 8, end - 4))
+    if (type === 0x49454e44) {
+      if (length || end !== bytes.length) return false
+      ended = true
+    }
+    // Reject compressed metadata and animation to keep decoding bounded.
+    if ([0x69434350, 0x7a545874, 0x69545874, 0x6163544c].includes(type)) return false
+    offset = end
+  }
+  if (!ended || !data.length) return false
+  const reader = new Blob(data).stream().pipeThrough(new DecompressionStream('deflate')).getReader()
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.length
+    if (size > expected) {
+      await reader.cancel()
+      return false
+    }
+  }
+  if (size !== expected) return false
+  const raster = decodePng(bytes, { checkCrc: true })
+  return raster.width === width && raster.height === height
+}
+
+async function verify(bytes: Uint8Array<ArrayBuffer>, mime: keyof typeof formats) {
+  try {
+    if (mime === 'image/png') return await validPng(bytes)
+    if (mime === 'image/jpeg') {
+      if (bytes[0] !== 255 || bytes[1] !== 216 || bytes.at(-2) !== 255 || bytes.at(-1) !== 217) return false
+      const image = decodeJpeg(bytes, { useTArray: true, tolerantDecoding: false, maxResolutionInMP: maxPixels / 1_000_000, maxMemoryUsageInMB: 60 })
+      return image.width > 0 && image.height > 0 && image.width * image.height <= maxPixels
+    }
+    const decoder = new TextDecoder()
+    if (!/^%PDF-[12]\.\d/.test(decoder.decode(bytes.subarray(0, 10)))
+      || !/%%EOF\s*$/.test(decoder.decode(bytes.subarray(-1024)))) return false
+    const doc = await PDFDocument.load(bytes, { throwOnInvalidObject: true, parseSpeed: ParseSpeeds.Fast, updateMetadata: false })
+    return doc.getPageCount() > 0
+  } catch {
+    return false
+  }
+}
+
+async function expectedRevision(db: D1DatabaseSession, id: string, params: URLSearchParams) {
+  const item = await equipmentDetail(db, id)
+  return item && item.revisionId === params.get('revisionId')
+    && String(item.editVersion) === params.get('editVersion') ? item : null
+}
+
+const revisionGuard = `EXISTS (SELECT 1 FROM equipment_revisions r JOIN equipment e ON e.id = r.equipment_id
+  WHERE r.id = ? AND r.edit_version = ? AND e.id = ? AND e.deleted_at IS NULL AND r.id = coalesce(
+    (SELECT id FROM equipment_revisions WHERE equipment_id = e.id AND sealed_at IS NULL),
+    (SELECT revision_id FROM equipment_publications WHERE equipment_id = e.id),
+    (SELECT id FROM equipment_revisions WHERE equipment_id = e.id ORDER BY revision_no DESC LIMIT 1)))`
+
+export async function uploadAsset(db: D1DatabaseSession, bucket: R2Bucket, request: Request, id: string, params: URLSearchParams) {
+  const item = await expectedRevision(db, id, params)
+  if (!item) return problem(409, '최신 수정본과 편집 버전을 확인하세요.')
+  const kind = params.get('kind') as UploadKind
+  const name = params.get('name') ?? ''
+  const mime = request.headers.get('content-type') as keyof typeof formats
+  if (!Object.hasOwn(paths, kind) || !Object.hasOwn(formats, mime) || !name || name.length > 255
+    || (/[/\\]/.test(name) || [...name].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) || (kind === 'uploaded_pdf') !== (mime === 'application/pdf')
+    || !formats[mime].suffix.test(name)) return problem(415, '파일 확장자와 유형을 확인하세요. JPG, PNG 또는 PDF를 사용할 수 있습니다.')
+  const format = formats[mime]
+  const bytes = await readBytes(request, format.limit)
+  if (!bytes) return problem(413, '파일 크기 제한을 초과했습니다. 사진은 10 MiB, PDF는 25 MiB까지 등록할 수 있습니다.')
+  if (!await verify(bytes, mime)) return problem(422, '파일 내용을 읽을 수 없거나 지원하는 이미지 해상도를 초과했습니다.')
+  const asset = crypto.randomUUID()
+  const key = `equipment/${id}/${paths[kind]}/${asset}.${format.ext}`
+  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  const guard = [item.revisionId, item.editVersion, id]
+  const [insert] = await db.batch([
+    db.prepare(`INSERT INTO assets(id,kind,object_key,original_name,media_type,size_bytes,sha256)
+      SELECT ?,?,?,?,?,?,? WHERE ${revisionGuard}`).bind(asset, kind, key, name, mime, bytes.length, hash, ...guard),
+    db.prepare(`INSERT INTO equipment_assets(asset_id,equipment_id,cleanup_candidate_at)
+      SELECT id, ?, CURRENT_TIMESTAMP FROM assets WHERE id = ?`).bind(id, asset),
+  ])
+  if (!insert.meta.changes) return problem(409, '업로드 중 수정본이 변경되었습니다.')
+  await bucket.put(key, bytes, { sha256: hash, httpMetadata: { contentType: mime } })
+  const [ready] = await db.batch([
+    db.prepare(`UPDATE assets SET access_state = 'private' WHERE id = ? AND ${revisionGuard}`).bind(asset, ...guard),
+    db.prepare(`UPDATE equipment_assets SET verified_at = CURRENT_TIMESTAMP, cleanup_candidate_at = NULL
+      WHERE asset_id = ? AND EXISTS (SELECT 1 FROM assets WHERE id = ? AND access_state = 'private')`).bind(asset, asset),
+  ])
+  return ready.meta.changes ? json({ id: asset }, 201) : problem(409, '업로드 중 수정본이 변경되었습니다.')
+}
+
+export async function approveAsset(db: D1DatabaseSession, bucket: R2Bucket, id: string, assetId: string, params: URLSearchParams) {
+  const item = await expectedRevision(db, id, params)
+  if (!item) return problem(409, '최신 수정본과 편집 버전을 확인하세요.')
+  const asset = await db.prepare(`SELECT a.object_key AS key, a.size_bytes AS size, a.sha256 AS hash
+    FROM assets a JOIN equipment_assets ea ON ea.asset_id = a.id WHERE a.id = ?
+    AND ea.equipment_id = ? AND ea.verified_at IS NOT NULL AND ea.cleanup_candidate_at IS NULL
+    AND a.access_state IN ('private','approved')`).bind(assetId, id).first<{ key: string; size: number; hash: string }>()
+  const object = asset && await bucket.head(asset.key)
+  if (!asset || !object || object.size !== asset.size || object.checksums.toJSON().sha256 !== asset.hash)
+    return problem(422, '내용 검증을 완료한 파일만 공개 승인할 수 있습니다.')
+  const result = await db.prepare(`UPDATE assets SET access_state = 'approved' WHERE id = ? AND ${revisionGuard}`)
+    .bind(assetId, item.revisionId, item.editVersion, id).run()
+  return result.meta.changes ? json({ ok: true }) : problem(409, '승인 중 수정본이 변경되었습니다.')
+}
+
+export async function listAssets(db: D1DatabaseSession, params: URLSearchParams) {
+  const id = params.get('equipment') ?? ''
+  const offset = Math.max(0, Math.min(1_000_000, Number(params.get('offset')) || 0))
+  const items = await db.prepare(`WITH owners AS (
+    SELECT asset_id, equipment_id, verified_at FROM equipment_assets WHERE cleanup_candidate_at IS NULL
+    UNION
+    SELECT cover_asset_id, equipment_id, NULL FROM equipment_revisions WHERE cover_asset_id IS NOT NULL
+      AND cover_asset_id NOT IN (SELECT asset_id FROM equipment_assets)
+    UNION
+    SELECT c.uploaded_asset_id, r.equipment_id, NULL FROM content_items c JOIN equipment_revisions r ON r.id = c.revision_id
+      WHERE c.uploaded_asset_id IS NOT NULL AND c.uploaded_asset_id NOT IN (SELECT asset_id FROM equipment_assets)
+    UNION
+    SELECT c.generated_asset_id, r.equipment_id, NULL FROM content_items c JOIN equipment_revisions r ON r.id = c.revision_id
+      WHERE c.generated_asset_id IS NOT NULL
+    UNION
+    SELECT i.asset_id, r.equipment_id, NULL FROM content_images i JOIN content_items c ON c.id = i.content_id
+      JOIN equipment_revisions r ON r.id = c.revision_id WHERE i.asset_id NOT IN (SELECT asset_id FROM equipment_assets)
+  ) SELECT a.id, a.kind, a.original_name AS name, a.size_bytes AS size, a.access_state AS state,
+    e.id AS equipmentId, r.name AS equipmentName, r.id AS revisionId, r.edit_version AS editVersion,
+    o.verified_at IS NOT NULL AS verified, EXISTS (
+      SELECT r.cover_asset_id WHERE r.cover_asset_id = a.id UNION
+      SELECT id FROM content_items WHERE revision_id = r.id AND (uploaded_asset_id = a.id OR generated_asset_id = a.id) UNION
+      SELECT i.content_id FROM content_images i JOIN content_items c ON c.id = i.content_id
+        WHERE c.revision_id = r.id AND i.asset_id = a.id
+    ) AS linked
+    FROM owners o JOIN assets a ON a.id = o.asset_id JOIN equipment e ON e.id = o.equipment_id
+    JOIN equipment_revisions r ON r.id = coalesce(
+      (SELECT id FROM equipment_revisions WHERE equipment_id = e.id AND sealed_at IS NULL),
+      (SELECT revision_id FROM equipment_publications WHERE equipment_id = e.id),
+      (SELECT id FROM equipment_revisions WHERE equipment_id = e.id ORDER BY revision_no DESC LIMIT 1))
+    WHERE e.deleted_at IS NULL AND (?1 = '' OR e.id = ?1) AND a.access_state IN ('private','approved','revoked')
+    ORDER BY a.created_at DESC, a.id, e.id LIMIT 51 OFFSET ?2`).bind(id, Math.trunc(offset)).all()
+  return json({ items: items.results.slice(0, 50), more: items.results.length > 50 })
+}

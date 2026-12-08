@@ -89,7 +89,7 @@ test('관리자 인증, D1 수정본, 복제, 미리보기 및 공개 제한', a
     assert.equal(detail.publicationId, null)
     assert.deepEqual(detail.aliases, ['New alias', '신규 별칭'])
     assert.equal((await harness.fetch(publicApi + created.slug)).status, 404)
-    const incomplete = await change(equipment + '/' + created.id + '/publish', 'POST', 409)
+    const incomplete = await change(equipment + '/' + created.id + '/publish', 'POST', 409, detail)
     assert.match(incomplete.error, /통합 PDF/)
     await assert.rejects(env.DB.prepare('INSERT INTO equipment_publications VALUES (?, ?, CURRENT_TIMESTAMP)')
       .bind(created.id, detail.revisionId).run(), /revision is not ready to publish/)
@@ -121,7 +121,7 @@ test('관리자 인증, D1 수정본, 복제, 미리보기 및 공개 제한', a
     // Exercise a copy from a sealed publication without the fixture's preexisting draft.
     await env.DB.prepare("DELETE FROM equipment_revisions WHERE id = 'draft'").run()
     const source = await api(equipment + '/test')
-    const duplicate = await change(equipment + '/test/duplicate', 'POST', 201)
+    const duplicate = await change(equipment + '/test/duplicate', 'POST', 201, source)
     assert.notEqual(duplicate.slug, source.slug)
     const copied = await api(equipment + '/' + duplicate.id)
     assert.equal(copied.coverId, null)
@@ -144,11 +144,11 @@ test('관리자 인증, D1 수정본, 복제, 미리보기 및 공개 제한', a
     assert.equal((await harness.fetch(equipment + '/test/files/cover')).status, 401)
     assert.equal((await harness.fetch(equipment + '/' + duplicate.id + '/files/cover', { headers: auth })).status, 404)
 
-    await change(equipment + '/test/unpublish', 'POST', 200)
+    await change(equipment + '/test/unpublish', 'POST', 200, firstEdit)
     for (const resource of [publicApi + source.slug, '/api/files/cover', '/api/files/related']) {
       assert.equal((await harness.fetch(resource)).status, 404)
     }
-    await change(equipment + '/test/trash', 'POST', 200)
+    await change(equipment + '/test/trash', 'POST', 200, firstEdit)
     await api(equipment + '/test', 404)
     const retained = await env.DB.prepare("SELECT public_slug, deleted_at FROM equipment WHERE id = 'test'").first()
     assert.equal(retained.public_slug, source.slug)

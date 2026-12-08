@@ -1,6 +1,6 @@
 # 구조위키 개발계획 및 진행현황
 
-현재 단계는 **3단계 · 관리자 편집과 게시**다. STEP 3-6에서 관리자 인증과 장비 관리 기반을 구현했다. PDF 생성·검토 및 게시 완성과 실제 운영 인증 검증이 남아 있다.
+현재 단계는 **3단계 · 관리자 편집과 게시**다. STEP 3-7에서 관리자 장비 문서 편집과 자료 관리를 구현했다. PDF 생성·검토 및 게시 완성과 실제 운영 인증 검증이 남아 있다.
 
 | 단계 | 상태 | 작업 범위 | 완료 기준 |
 | --- | --- | --- | --- |
@@ -67,3 +67,25 @@
 | 장비 목록 | [PC](screenshots/admin-list-desktop-light.png) | [모바일](screenshots/admin-list-mobile-dark.png) |
 | 신규 등록 | [PC](screenshots/admin-new-desktop-light.png) | [모바일](screenshots/admin-new-mobile-dark.png) |
 | 장비 수정 | [PC](screenshots/admin-edit-desktop-light.png) | [모바일](screenshots/admin-edit-mobile-dark.png) |
+
+
+### STEP 3-7 · 문서 편집기 및 자료 관리
+
+2026-12-08 기준. 장비 편집 7개 구역, 제원 복사·순서 변경, 웹 문서와 PDF 등록, 대표사진·본문 사진, 유튜브 링크, 파일 관리와 공개 승인, 자동 임시저장 및 관리자 미리보기를 연결했다. 설계와 저장·검증 조건은 [문서 편집 및 자료 관리](CONTENT.md)에 기록했다.
+
+- **통과** — `npm run typecheck`, `npm run lint`, `npm run build`, `npm run check:data`, `npm run check:public`, `npm run check:admin`, `npm run check:content`. 격리된 D1·R2에서 다른 장비 파일 연결 차단, PNG·JPG 및 PDF 검증, 형식·용량·픽셀 제한, 파일 승인과 공개 연결 조건, 문서 노드·링크·각주 검사, PDF 교체, 동시 편집 충돌, 공개본 유지와 복제를 확인했다.
+- **통과** — Chromium PC 1,440px 및 모바일 390px에서 라이트·다크·시스템 테마와 가로 넘침 여부를 확인했다. 제원표 복사·추가·삭제·키보드 순서 변경, 구역 이동 시 입력 유지, Tiptap 서식과 표 및 사진의 저장 후 재열람, PDF 방식과 관련 자료 등록, 영상 순서 변경, 공개본과 작업용 미리보기를 확인했다. 저장 실패와 인증 만료를 재현하고 입력 보존·재시도·인증 갱신 후 저장을 확인했다.
+- **실패 후 재검증 통과** — 초기 검사에서 Wrangler 로그·설정 경로 쓰기 오류가 발생해 검증용 임시 경로를 사용했다. 업로드 한도 검증은 로컬 Worker에 직접 HTTP 요청하도록 수정했다. 기존 영상 URL과 호환되는 저장 경로를 보완했다. 브라우저 검증 중 표 안에서 사진을 삽입하면 표가 분리되는 문제를 수정했다.
+- **미실행** — 운영 Access 갱신과 운영 D1·R2 적용, 실제 현장 장비 데이터와 브라우저별 기본 PDF 뷰어 검증, 운영 배포. 생성 PDF·통합 PDF·공통 참고자료·각주 미리보기와 최종 공개 전환은 후속 단계 범위다.
+
+| 화면 | PC · 라이트 | 모바일 · 다크 |
+| --- | --- | --- |
+| 기본정보 및 저장 상태 | [PC](screenshots/content-basic-desktop-light.png) | [모바일](screenshots/content-basic-mobile-dark.png) |
+| 대표사진 관리 | [PC](screenshots/content-cover-desktop-light.png) | [모바일](screenshots/content-cover-mobile-dark.png) |
+| 제원표 | [PC](screenshots/content-specs-desktop-light.png) | [모바일](screenshots/content-specs-mobile-dark.png) |
+| 문서 편집과 본문 사진 | [PC](screenshots/content-editor-desktop-light.png) | [모바일](screenshots/content-editor-mobile-dark.png) |
+| PDF 직접 업로드 | [PC](screenshots/content-pdf-track-desktop-light.png) | [모바일](screenshots/content-pdf-track-mobile-dark.png) |
+| 시연영상 | [PC](screenshots/content-videos-desktop-light.png) | [모바일](screenshots/content-videos-mobile-dark.png) |
+| 관련 PDF | [PC](screenshots/content-related-desktop-light.png) | [모바일](screenshots/content-related-mobile-dark.png) |
+| 자료 관리 | [PC](screenshots/content-materials-desktop-light.png) | [모바일](screenshots/content-materials-mobile-dark.png) |
+| 장비 미리보기 | [PC](screenshots/content-preview-desktop-light.png) | [모바일](screenshots/content-preview-mobile-dark.png) |

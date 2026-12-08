@@ -8,7 +8,7 @@ import { createTestHarness } from 'wrangler'
 const issuer = 'https://test-only.cloudflareaccess.com'
 const audience = 'rescue-wiki-local-tests'
 
-export async function startAdminHarness() {
+export async function startAdminHarness({ printUrl } = {}) {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   const key = { ...publicKey.export({ format: 'jwk' }), kid: 'ephemeral' }
   const temp = await mkdtemp(join(tmpdir(), 'rescue-admin-'))
@@ -17,6 +17,7 @@ export async function startAdminHarness() {
     name: 'rescue-wiki-isolated-test',
     main: resolve('scripts/fixtures/admin-worker.ts'),
     compatibility_date: '2026-12-01',
+    compatibility_flags: ['nodejs_compat'],
     assets: {
       binding: 'ASSETS', directory: resolve('dist/client'), not_found_handling: 'single-page-application',
       run_worker_first: ['/api', '/api/*', '/admin', '/admin/*', '/cdn-cgi/access/logout'],
@@ -26,7 +27,7 @@ export async function startAdminHarness() {
       migrations_dir: resolve('migrations'),
     }],
     r2_buckets: [{ binding: 'FILES', bucket_name: 'admin-test' }],
-    vars: { TEST_ACCESS_KEY: JSON.stringify(key) },
+    vars: { TEST_ACCESS_KEY: JSON.stringify(key), ...(printUrl ? { TEST_PRINT_URL: printUrl } : {}) },
   }))
   const harness = createTestHarness({ workers: [{ configPath }] })
   const close = async () => {

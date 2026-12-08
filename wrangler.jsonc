@@ -3,6 +3,8 @@
   "name": "rescue-wiki",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Add BROWSER and PUBLIC_SITE_ORIGIN to the approved environment as described in docs/PDF.md.
   // Local bindings. Configure separate resource IDs before any deployment.
   "d1_databases": [{
     "binding": "DB",

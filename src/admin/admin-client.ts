@@ -27,9 +27,10 @@ export function mutate<T>(path: string, method = 'POST', body?: unknown) {
 
 type Result<T> = { path: string; data?: T; error?: string }
 
-export function useAdminData<T>(path: string) {
+export function useAdminData<T>(path: string | null) {
   const [result, setResult] = useState<Result<T>>()
   useEffect(() => {
+    if (!path) return
     const controller = new AbortController()
     adminFetch<T>(path, { signal: controller.signal }).then(
       (data) => { if (!controller.signal.aborted) setResult({ path, data }) },

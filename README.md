@@ -15,7 +15,7 @@
 | 사용자·관리자 화면 | React, TypeScript, Vite, Tailwind CSS |
 | 아이콘·글꼴 | Lucide, Pretendard |
 | 문서 편집 | Tiptap |
-| PDF 열람 | PDF.js 기반 뷰어 우선 검토 |
+| PDF 열람 | PDF.js 전용 뷰어 |
 | 서버·권한 검증 | Cloudflare Workers, Cloudflare Vite Plugin, Wrangler |
 | 장비·분류·게시 정보 | Cloudflare D1 |
 | 사진·PDF 파일 | Cloudflare R2 |
@@ -26,7 +26,7 @@
 
 ## 로컬 실행
 
-Node.js 22.12 이상인 22 LTS 또는 24 LTS와 npm을 준비한 뒤 저장소 루트에서 실행합니다.
+Node.js 22.13 이상인 22 LTS 또는 24 LTS와 npm을 준비한 뒤 저장소 루트에서 실행합니다.
 
 ```sh
 npm ci
@@ -52,6 +52,7 @@ npm run check:data
 npm run check:public
 npm run check:admin
 npm run check:content
+npm run check:pdf
 npm run preview
 ```
 
@@ -69,7 +70,7 @@ npm run preview
 
 `check:admin`과 `check:content`는 빌드 이후 격리된 로컬 Worker에서 임시 서명키와 D1·R2를 사용합니다. 관리자 인증과 장비 관리, 문서와 파일 검증, 수정본 충돌, 공개본 보호를 확인합니다.
 
-`wrangler.jsonc`의 D1 식별자와 R2 이름은 로컬 개발용입니다. 공개 파일은 승인과 현재 연결을 검사하는 Worker 주소에서 제공합니다. Browser Run을 통한 PDF 생성은 후속 단계에서 연동합니다. 바인딩을 추가하거나 수정한 뒤 `npm run cf:types`로 바인딩 타입을 생성할 수 있습니다. 관리자 API는 Worker에서 Cloudflare Access 서명과 계정 권한을 확인합니다. 로컬 비밀값은 Git에서 제외된 `.dev.vars` 파일을 사용하고 운영 설정 및 데이터는 별도로 관리합니다.
+`wrangler.jsonc`의 D1 식별자와 R2 이름은 로컬 개발용입니다. 공개 파일은 승인과 현재 연결을 검사하는 Worker 주소에서 제공합니다. PDF 생성과 게시를 연결했습니다. 로컬 Chromium 검증과 승인 후 적용할 Browser Run 설정은 PDF 문서에서 확인할 수 있습니다. 바인딩을 추가하거나 수정한 뒤 `npm run cf:types`로 바인딩 타입을 생성할 수 있습니다. 관리자 API는 Worker에서 Cloudflare Access 서명과 계정 권한을 확인합니다. 로컬 비밀값은 Git에서 제외된 `.dev.vars` 파일을 사용하고 운영 설정 및 데이터는 별도로 관리합니다.
 
 Cloudflare 구성은 [공식 React + Vite 가이드](https://developers.cloudflare.com/workers/framework-guides/web-apps/react/)를 참고했습니다.
 
@@ -82,3 +83,4 @@ Cloudflare 구성은 [공식 React + Vite 가이드](https://developers.cloudfla
 - [D1 데이터베이스와 R2 파일 저장소 설계](docs/DATABASE.md)
 - [관리자 인증·장비 관리 설계와 운영 설정 절차](docs/ADMIN.md)
 - [문서 편집 및 자료 관리](docs/CONTENT.md)
+- [PDF 생성·공통 참고자료·게시 설정과 검증](docs/PDF.md)

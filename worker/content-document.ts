@@ -50,11 +50,14 @@ export function inspectDocument(document: unknown) {
           || typeof attrs.alt !== 'string' || attrs.alt.length > 500) return false
         imageIds.add(attrs.assetId)
         break
-      case 'footnote':
+      case 'footnote': {
         if (!only(attrs, ['anchorId', 'anchor_id'])) return false
         if (!identifier(attrs.anchorId ?? attrs.anchor_id)) return false
-        anchors.add((attrs.anchorId ?? attrs.anchor_id) as string)
+        const anchor = (attrs.anchorId ?? attrs.anchor_id) as string
+        if (anchors.has(anchor)) return false
+        anchors.add(anchor)
         break
+      }
       case 'paragraph':
       case 'heading':
         if (!only(attrs, value.type === 'heading' ? ['level', 'textAlign', 'indent'] : ['textAlign', 'indent'])

@@ -86,3 +86,14 @@
   .content-nav .button { flex: 1 1 auto; }
   .content-fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+.publishing-panel, .publishing-review { display: grid; gap: .85rem; }
+.publishing-review { border-top: 1px solid var(--color-line); padding-top: 1rem; }
+.publishing-review > button { justify-self: start; }
+.publishing-confirm { display: flex; align-items: start; gap: .55rem; }
+.publishing-confirm input { margin-top: .22em; }
+.reference-search { display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; }
+.reference-search label { display: grid; gap: .3rem; flex: 1; min-width: min(14rem, 100%); }
+.reference-search input { width: 100%; padding: .6rem .7rem; border: 1px solid var(--control-line); border-radius: .5rem; background: var(--color-surface); }
+.reference-editor { display: grid; gap: .8rem; }
+.content-editable sup[data-footnote]::after { content: '[' attr(data-footnote) ']'; color: var(--accent); font-weight: 700; }

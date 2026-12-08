@@ -1,3 +1,6 @@
+import { ReferenceLibrary } from './ReferenceLibrary'
+import { PdfDialog, type PdfResource } from '../pdf/PdfDialog'
+import { pdfName } from '../../shared/pdf'
 import { useState } from 'react'
 import type { AssetInfo } from '../../shared/content-document'
 import { assetUrl, editUrl, equipmentApi, mutate, useAdminData } from './admin-client'
@@ -6,6 +9,7 @@ type FileEntry = AssetInfo & { revisionId: string; editVersion: number }
 const labels = { cover: '대표사진', inline_image: '본문 사진', uploaded_pdf: '업로드 PDF', generated_pdf: '생성 PDF' }
 
 export function MaterialsPage() {
+  const [pdf, setPdf] = useState<PdfResource>()
   const [page, setPage] = useState(0)
   const [serial, setSerial] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -28,8 +32,9 @@ export function MaterialsPage() {
   }
   return <div className="admin-stack">
     <header className="admin-title"><h1>자료 관리</h1></header>
+    <ReferenceLibrary />
     {message && <p role="status">{message}</p>}
-    <section className="card admin-panel">
+    <section className="card admin-panel"><h2>장비 파일</h2>
       {result?.error && <p role="alert">{result.error}</p>}
       {!result && <p role="status">불러오는 중…</p>}
       {result?.data?.items.length === 0 && <p className="muted">등록된 파일이 없습니다.</p>}
@@ -40,7 +45,9 @@ export function MaterialsPage() {
         <div className="content-controls">
           <a href={editUrl(item.equipmentId)}>{item.equipmentName}</a>
           {item.state !== 'revoked' && Boolean(item.verified || item.linked) && <>
-            <a href={assetUrl(item.equipmentId, item.id)} target="_blank" rel="noreferrer">미리보기</a>
+            {item.kind.endsWith('_pdf') ? <button type="button" className="button button-quiet" onClick={() => setPdf({
+              source: assetUrl(item.equipmentId, item.id), title: item.name, name: item.name.endsWith('.pdf') ? item.name : pdfName(item.name),
+            })}>PDF 미리보기</button> : <a href={assetUrl(item.equipmentId, item.id)} target="_blank" rel="noreferrer">미리보기</a>}
             <a href={assetUrl(item.equipmentId, item.id) + '?download'} download>다운로드</a>
             {item.state === 'private' && Boolean(item.verified) && <button type="button" className="button button-quiet"
               disabled={busy} onClick={() => void approve(item)}>공개 승인</button>}
@@ -52,5 +59,6 @@ export function MaterialsPage() {
         {result?.data?.more && <button type="button" className="button button-quiet" onClick={() => setPage(page + 1)}>다음</button>}
       </nav>
     </section>
+    {pdf && <PdfDialog resource={pdf} close={() => setPdf(undefined)} />}
   </div>
 }

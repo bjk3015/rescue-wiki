@@ -1,3 +1,5 @@
+import type { FootnoteLink } from './reference'
+
 export interface Category {
   code: string
   name: string
@@ -32,12 +34,14 @@ export interface DocumentItem {
   document: string | null
   fileId: string | null
   imageIds: string[]
+  footnotes: (FootnoteLink & { title: string })[]
 }
 
 export interface EquipmentDetail extends EquipmentSummary {
   serviceLife: number | null
   updatedAt: string
   categoryPath: string
+  combinedId: string | null
   specs: { label: string; value: string }[]
   documents: DocumentItem[]
   videos: { title: string; source: string | null; description: string | null; url: string }[]

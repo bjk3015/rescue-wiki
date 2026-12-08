@@ -1,3 +1,4 @@
+import { ReferencePage } from './ReferencePage'
 import { ArrowLeft } from 'lucide-react'
 import { CategoryResults, SearchResults } from './EquipmentListings'
 import { EquipmentPage } from './EquipmentPage'
@@ -7,6 +8,8 @@ export function PublicPage({ path, query }: { path: string; query: string }) {
   if (path === searchPath) return <SearchResults query={query} />
   const category = /^\/categories\/(\d+(?:-\d+){0,3})$/.exec(path)
   if (category) return <CategoryResults path={category[1]} />
+  const reference = /^\/references\/([\w:-]+)$/.exec(path.replace(/%3A/gi, ':'))
+  if (reference) return <ReferencePage id={reference[1]} />
   const equipment = /^\/equipment\/([a-z0-9-]+)$/.exec(path)
   if (equipment) return <EquipmentPage slug={equipment[1]} />
 

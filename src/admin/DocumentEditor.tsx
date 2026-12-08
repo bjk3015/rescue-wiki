@@ -6,16 +6,28 @@ import { Color, TextStyle } from '@tiptap/extension-text-style'
 import Highlight from '@tiptap/extension-highlight'
 import TextAlign from '@tiptap/extension-text-align'
 import { Fragment } from '@tiptap/pm/model'
-import { NodeSelection, Selection } from '@tiptap/pm/state'
+import { NodeSelection, Plugin, Selection } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { useEffect, useRef, useState } from 'react'
-import { emptyDocument, safeLink, type ContentNode, type UploadKind } from '../../shared/content-document'
-import { assetUrl } from './admin-client'
+import { emptyDocument, orderedFootnotes, safeLink, type ContentNode, type UploadKind } from '../../shared/content-document'
+import type { FootnoteLink, ReferenceEntry } from '../../shared/reference'
+import { assetUrl, useAdminData } from './admin-client'
 import { FileInput } from './FileInput'
 
 const Footnote = Node.create({
   name: 'footnote', inline: true, group: 'inline', atom: true, selectable: false,
   addAttributes: () => ({ anchorId: { default: null }, anchor_id: { default: null } }),
-  renderHTML: () => ['sup', { contenteditable: 'false' }, '각주'],
+  renderHTML: () => ['sup', { contenteditable: 'false' }],
+  addProseMirrorPlugins() {
+    return [new Plugin({ props: { decorations(state) {
+      const nodes: Decoration[] = []
+      state.doc.descendants((node, position) => {
+        if (node.type.name === 'footnote') nodes.push(Decoration.node(position, position + node.nodeSize,
+          { 'data-footnote': String(nodes.length + 1), 'aria-label': `각주 ${nodes.length + 1}` }))
+      })
+      return DecorationSet.create(state.doc, nodes)
+    } } })]
+  },
 })
 
 const Indent = Extension.create({
@@ -55,16 +67,22 @@ function moveBlock(editor: Editor, direction: number) {
   }).run()
 }
 
-export function DocumentEditor({ id, value, onChange, upload, disabled }: {
-  id: string; value: ContentNode | null; onChange: (document: ContentNode) => void
+export function DocumentEditor({ id, value, footnotes, onChange, upload, disabled }: {
+  id: string; value: ContentNode | null; footnotes: FootnoteLink[]; onChange: (document: ContentNode, footnotes: FootnoteLink[]) => void
   upload: (kind: UploadKind, file: File) => Promise<string>; disabled: boolean
 }) {
   const [message, setMessage] = useState('')
   const [alt, setAlt] = useState('')
   const [link, setLink] = useState('')
+  const [referenceEditor, setReferenceEditor] = useState(false)
   const [invalid, setInvalid] = useState(false)
   const callback = useRef(onChange)
-  useEffect(() => { callback.current = onChange }, [onChange])
+  const links = useRef(footnotes)
+  useEffect(() => {
+    callback.current = onChange
+    const provided = new Set(footnotes.map(({ anchor }) => anchor))
+    links.current = [...links.current.filter(({ anchor }) => !provided.has(anchor)), ...footnotes]
+  }, [onChange, footnotes])
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ link: { openOnClick: false, autolink: false, linkOnPaste: false } }),
@@ -75,7 +93,11 @@ export function DocumentEditor({ id, value, onChange, upload, disabled }: {
     // A failed schema check leaves the stored original available for preview.
     enableContentCheck: true,
     onContentError: () => setInvalid(true),
-    onUpdate: ({ editor }) => callback.current(editor.getJSON() as ContentNode),
+    onUpdate: ({ editor }) => {
+      const document = editor.getJSON() as ContentNode
+      const anchors = new Set(orderedFootnotes(document))
+      callback.current(document, links.current.filter(({ anchor }) => anchors.has(anchor)))
+    },
     editorProps: { attributes: { class: 'safe-document content-editable', 'aria-label': '문서 본문', role: 'textbox', 'aria-multiline': 'true' } },
   })
   useEffect(() => {
@@ -149,8 +171,58 @@ export function DocumentEditor({ id, value, onChange, upload, disabled }: {
           chain().insertContentAt(afterBlock, { type: 'image', attrs: { assetId, alt } }).run()
         }} />
       </div>
+      <button type="button" className="button button-quiet" aria-expanded={referenceEditor} onClick={() => setReferenceEditor(!referenceEditor)}>각주 삽입·편집</button>
+      {referenceEditor && <ReferencePicker value={value} footnotes={footnotes} apply={(referenceId, anchor) => {
+        const document = editor.getJSON() as ContentNode
+        if (anchor) {
+          links.current = links.current.map((link) => link.anchor === anchor ? { anchor, referenceId } : link)
+          const anchors = new Set(orderedFootnotes(document))
+          onChange(document, links.current.filter((link) => anchors.has(link.anchor)))
+          return
+        }
+        const next = crypto.randomUUID()
+        links.current = [...links.current, { anchor: next, referenceId }]
+        chain().insertContent({ type: 'footnote', attrs: { anchorId: next } }).run()
+      }} remove={(anchor) => {
+        editor.state.doc.descendants((node, position) => {
+          if (node.type.name === 'footnote' && (node.attrs.anchorId ?? node.attrs.anchor_id) === anchor) {
+            editor.commands.deleteRange({ from: position, to: position + node.nodeSize })
+          }
+        })
+      }} />}
       {message && <p role="alert">{message}</p>}
     </fieldset>
     <EditorContent editor={editor} />
+  </div>
+}
+
+function ReferencePicker({ value, footnotes, apply, remove }: {
+  value: ContentNode | null; footnotes: FootnoteLink[];
+  apply: (id: string, anchor: string) => void; remove: (anchor: string) => void;
+}) {
+  const [query, setQuery] = useState('')
+  const [offset, setOffset] = useState(0)
+  const [selected, setSelected] = useState('')
+  const [anchor, setAnchor] = useState('')
+  const result = useAdminData<{ items: ReferenceEntry[]; more: boolean }>(`/references?q=${encodeURIComponent(query)}&offset=${offset}`)
+  const anchors = orderedFootnotes(value).filter((id) => footnotes.some((link) => link.anchor === id))
+  return <div className="content-row" aria-label="공통 참고자료 선택">
+    <label>각주 작업<select value={anchor} onChange={(event) => setAnchor(event.target.value)}>
+      <option value="">커서 위치에 새 각주 삽입</option>
+      {anchors.map((id, index) => <option key={id} value={id}>각주 [{index + 1}] 변경</option>)}
+    </select></label>
+    <label>공통 참고자료 검색<input value={query} maxLength={200} onChange={(event) => { setQuery(event.target.value); setSelected(''); setOffset(0) }} /></label>
+    <label>공통 참고자료 선택<select value={selected} onChange={(event) => setSelected(event.target.value)}>
+      <option value="">{result ? '자료를 선택하세요' : '불러오는 중…'}</option>
+      {result?.data?.items.map((entry) => <option key={entry.referenceId} value={entry.referenceId}>
+        {entry.title}{entry.publishedId ? '' : ' (공개 승인 대기)'}</option>)}
+    </select></label>
+    {result?.error && <p role="alert">{result.error}</p>}
+    <div className="content-controls">
+      {offset > 0 && <button type="button" className="button button-quiet" onClick={() => { setOffset(offset - 50); setSelected('') }}>이전 자료</button>}
+      {result?.data?.more && <button type="button" className="button button-quiet" onClick={() => { setOffset(offset + 50); setSelected('') }}>다음 자료</button>}
+      <button type="button" className="button button-quiet" disabled={!selected} onClick={() => apply(selected, anchor)}>{anchor ? '각주 변경' : '선택 자료 삽입'}</button>
+      {anchor && <button type="button" className="button button-quiet" onClick={() => { remove(anchor); setAnchor('') }}>각주 삭제</button>}
+    </div>
   </div>
 }

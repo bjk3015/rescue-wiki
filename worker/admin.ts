@@ -1,3 +1,6 @@
+import { pdfPublishing } from './pdf-publishing'
+import type { WithPrinter } from './browser-print'
+import { adminReferences } from './references'
 import { approveAsset, listAssets, uploadAsset } from './content-assets'
 import { loadContent } from './content-data'
 import { verifyAccess, type AccessConfig, type AdminIdentity } from './admin-auth'
@@ -9,6 +12,8 @@ import { json, type PublicEnv } from './public-equipment'
 
 export interface Env extends PublicEnv, AccessConfig {
   ASSETS: Fetcher
+  BROWSER?: Fetcher
+  PUBLIC_SITE_ORIGIN?: string
 }
 
 export function adminPath(path: string) {
@@ -30,13 +35,14 @@ function loginPage(status: number) {
   { status, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
 }
 
-async function api(request: Request, url: URL, env: Env, identity: AdminIdentity) {
+async function api(request: Request, url: URL, env: Env, identity: AdminIdentity, pdf: ReturnType<typeof pdfPublishing>) {
   const { method } = request
-  if (method !== 'GET' && (request.headers.get('origin') !== env.ADMIN_ORIGIN
+  if (method !== 'GET' && method !== 'HEAD' && (request.headers.get('origin') !== env.ADMIN_ORIGIN
     || request.headers.get('x-rescue-csrf') !== '1')) return problem(403, '허용되지 않은 변경 요청입니다.')
 
   const db = env.DB.withSession('first-primary')
   const path = url.pathname.replace(/\/$/, '')
+  if (/^\/api\/admin\/references(?:\/|$)/.test(path)) return adminReferences(db, env.FILES, request, url, identity.sub, path.replace(/%3A/gi, ':'))
   if (method === 'GET') {
     if (path === '/api/admin/session') return json(identity)
     if (path === '/api/admin/files') return listAssets(db, url.searchParams)
@@ -49,32 +55,36 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
     const input = await readBasic(request, db)
     return input ? createEquipment(db, input.basic, identity.sub) : problem(400, '입력값을 확인하세요.')
   }
-  const match = /^\/api\/admin\/equipment\/([\w-]+)(?:\/(preview|files|duplicate|unpublish|trash|publish))?(?:\/([\w-]+))?$/.exec(path)
+  const match = /^\/api\/admin\/equipment\/([\w-]+)(?:\/(preview|files|duplicate|unpublish|trash|publish|pdf))?(?:\/([\w-]+))?$/.exec(path)
   if (!match) return problem(404, '경로를 찾을 수 없습니다.')
   const [, id, action, assetId] = match
   const published = url.searchParams.get('version') === 'published'
-  if (action === 'files' && assetId && method === 'GET') return adminAsset(db, env.FILES, id, assetId, published, url.searchParams.has('download'))
+  if (action === 'files' && assetId && (method === 'GET' || method === 'HEAD')) return adminAsset(db, env.FILES, id, assetId, published, request, url)
   if (action === 'files' && assetId && method === 'POST') return approveAsset(db, env.FILES, id, assetId, url.searchParams)
   if (action === 'files' && !assetId && method === 'POST') return uploadAsset(db, env.FILES, request, id, url.searchParams)
   if (assetId) return problem(404, '경로를 찾을 수 없습니다.')
-  if (action === 'preview' && method === 'GET') return preview(db, id, published)
+  if (action === 'pdf' && method === 'GET') return pdf.status(db, id)
+  if (action === 'preview' && method === 'GET') return preview(db, id, published, url.searchParams.get('review'))
   if (!action && method === 'GET') {
     const item = await equipmentDetail(db, id)
     return item ? json({ ...item, aliases: JSON.parse(item.aliases), publishable: Boolean(item.publishable), content: await loadContent(db, item.revisionId, item.coverId) })
       : problem(404, '장비를 찾을 수 없습니다.')
   }
   if (!action && method === 'PUT') return saveEquipment(db, id, request, identity.sub)
-  if (method === 'POST' && action && ['duplicate', 'publish', 'unpublish', 'trash'].includes(action)) {
+  if (method === 'POST' && action && ['duplicate', 'publish', 'unpublish', 'trash', 'pdf'].includes(action)) {
     const expected = await readJson(request, 24_000)
     if (!expected || typeof expected.revisionId !== 'string' || !Number.isSafeInteger(expected.editVersion))
       return problem(400, '수정본 ID와 편집 버전을 확인하세요.')
+    if (action === 'pdf') return pdf.generate(db, env, id, expected)
+    if (action === 'publish') return pdf.publish(db, env, id, expected, identity.expiresAt)
     return action === 'duplicate' ? duplicateEquipment(db, id, identity.sub, expected)
       : changeVisibility(db, id, action, expected)
   }
   return problem(405, '지원하지 않는 요청 방식입니다.')
 }
 
-export function adminHandler(authenticate = verifyAccess()) {
+export function adminHandler(authenticate = verifyAccess(), print?: WithPrinter) {
+  const pdf = pdfPublishing(print)
   return async (request: Request, url: URL, env: Env) => {
     const isApi = /^\/api\//i.test(url.pathname)
     let response
@@ -84,7 +94,7 @@ export function adminHandler(authenticate = verifyAccess()) {
         response = isApi ? problem(identity, identity === 401 ? '관리자 로그인이 필요합니다.'
           : identity === 403 ? '관리자 권한이 필요합니다.' : '관리자 인증이 설정되지 않았습니다.') : loginPage(identity)
       } else if (isApi) {
-        response = await api(request, url, env, identity)
+        response = await api(request, url, env, identity, pdf)
       } else if (request.method === 'GET' || request.method === 'HEAD') {
         response = await env.ASSETS.fetch(new Request(new URL('/', url), { method: request.method }))
       } else {

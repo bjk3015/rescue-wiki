@@ -4,6 +4,7 @@ import { createWorker } from '../../worker/index'
 
 interface TestEnv extends Env {
   TEST_ACCESS_KEY: string
+  TEST_PRINT_URL?: string
 }
 
 export default {
@@ -24,7 +25,18 @@ export default {
     const worker = createWorker(adminHandler(verifyAccess(async (_issuer, kid) => {
       const key = JSON.parse(bindings.TEST_ACCESS_KEY)
       return key.kid === kid ? key : undefined
-    })))
+    }), bindings.TEST_PRINT_URL ? async (_binding, operation, usage) => {
+      const started = Date.now()
+      try {
+        return await operation(async (input) => {
+          const endpoint = new URL(bindings.TEST_PRINT_URL!)
+          if (endpoint.protocol !== 'http:' || endpoint.hostname !== '127.0.0.1') throw new Error('테스트 생성기 주소를 확인하세요.')
+          const result = await fetch(endpoint, { method: 'POST', body: JSON.stringify(input), redirect: 'manual' })
+          if (!result.ok) throw new Error('로컬 테스트 인쇄에 실패했습니다.')
+          return new Uint8Array(await result.arrayBuffer())
+        })
+      } finally { usage(Date.now() - started) }
+    } : undefined))
     return worker.fetch!(new Request(request, { headers }), {
       ...bindings, ADMIN_ORIGIN: url.origin,
       ACCESS_TEAM_DOMAIN: 'test-only.cloudflareaccess.com',

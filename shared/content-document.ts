@@ -1,3 +1,4 @@
+import type { FootnoteLink } from './reference'
 import { youtubeUrl } from './public-equipment'
 
 export interface ContentNode {
@@ -57,13 +58,29 @@ export interface EditableDocument {
   description: string | null
   mode: 'web' | 'upload'
   document: ContentNode | null
+  footnotes?: FootnoteLink[]
   schemaVersion: number | null
   fileId: string | null
 }
 
 export interface EditableContent {
+  footnoteEdits?: boolean
   coverId: string | null
   specs: { label: string; value: string }[]
   documents: EditableDocument[]
   videos: { title: string; source: string | null; description: string | null; url: string }[]
+}
+
+export function orderedFootnotes(document: ContentNode | null): string[] {
+  const anchors: string[] = []
+  function visit(node: ContentNode | null, depth: number) {
+    if (!node || depth > 32) return
+    if (node.type === 'footnote') {
+      const anchor = node.attrs?.anchorId ?? node.attrs?.anchor_id
+      if (typeof anchor === 'string') anchors.push(anchor)
+    }
+    if (Array.isArray(node.content)) node.content.forEach((child) => visit(child, depth + 1))
+  }
+  visit(document, 0)
+  return anchors
 }

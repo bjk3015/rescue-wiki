@@ -1,14 +1,14 @@
 # 구조위키 개발계획 및 진행현황
 
-현재 단계는 **3단계 · 관리자 편집과 게시**다. STEP 3-7에서 관리자 장비 문서 편집과 자료 관리를 구현했다. PDF 생성·검토 및 게시 완성과 실제 운영 인증 검증이 남아 있다.
+STEP 3-8에서 **관리자 편집과 게시**, **PDF와 공통 참고자료**의 로컬 검증을 마쳤다. 실제 운영 인증, Browser Run 및 운영 환경 검증은 사용자 승인 후 진행한다.
 
 | 단계 | 상태 | 작업 범위 | 완료 기준 |
 | --- | --- | --- | --- |
 | 0. 프로젝트 문서 | 완료 | 프로젝트 소개, AI 협업 규칙, 요구사항, UI·UX 기준, 개발계획 작성 | 요청한 문서 5개가 존재하고 Markdown 렌더링과 문서 간 링크를 확인한다. |
 | 1. 개발 기반 | 진행 중 | React·TypeScript·Vite·Tailwind CSS 초기 구성, Cloudflare Workers·D1·R2 개발환경, 개발·운영 설정 분리, 관리자 인증 기반 마련 | 개발환경에서 앱 실행과 빌드를 확인한다. 관리자 인증 및 서버 측 접근 통제의 허용·거부 사례를 검증한다. |
 | 2. 분류와 공개 열람 | 진행 중 | 원본 PDF에 따른 분류 데이터 구성, 승인된 장비 데이터로 검색·분류·목록·카드·상세 열람 구현, 목차·테마·즐겨찾기·QR 연결 | 원본 번호와 선행 0, 통합검색 대상, 고유 주소 유지, 비공개 장비 제외, PC와 모바일 동작을 검증한다. |
-| 3. 관리자 편집과 게시 | 진행 중 | 대시보드 기반, 장비 관리, 제원표 편집·복사, Tiptap 문서, 영상·사진·PDF 관리, 임시저장·미리보기·공개 전환 | 수정본 편집 중 기존 공개본이 유지되는지와 검토 후 교체, 미리보기, 업로드 검증을 확인한다. PDF 자동생성 검증은 4단계에서 수행한다. |
-| 4. PDF와 공통 참고자료 | 예정 | 공통 자료·각주, PDF 뷰어, 업로드와 웹 작성 두 가지 방식, Browser Run 기반 생성, 개별·통합 PDF 제공 | PC와 모바일 각주 미리보기, 파일 교체 반영, 닫은 뒤 위치 복귀, 뷰어 기능, 공개 시 생성·저장 및 A4 서식을 검증한다. |
+| 3. 관리자 편집과 게시 | 로컬 검증 완료 | 대시보드 기반, 장비 관리, 제원표 편집·복사, Tiptap 문서, 영상·사진·PDF 관리, 임시저장·미리보기·공개 전환 | 수정본 편집 중 기존 공개본이 유지되는지와 검토 후 교체, 미리보기, 업로드 검증을 확인한다. PDF를 생성하고 검토한 수정본을 게시한다. |
+| 4. PDF와 공통 참고자료 | 로컬 검증 완료 | 공통 자료·각주, PDF 뷰어, 업로드와 웹 작성 두 가지 방식, Browser Run 기반 생성, 개별·통합 PDF 제공 | PC와 모바일 각주 미리보기, 파일 교체 반영, 닫은 뒤 위치 복귀, 뷰어 기능, 공개 시 생성·저장 및 A4 서식을 검증한다. |
 | 5. 운영 기능과 안정화 | 예정 | 오류·수정 요청과 스팸 방지, 조회수 통계, 수정이력·이전 버전 복원, 휴지통, 백업·복원, 환경설정 | 기능 오류와 권한 우회 여부, 개인정보 수집 범위, 복구 절차, 공개 가능 자료와 예상 사용량·과금 위험을 확인한다. |
 | 6. 운영 준비 및 공개 | 예정 | 실제 데이터 및 로고 반영, 운영 설정, 공개 전 최종 검증과 GitHub 검토 | 사용자 승인 후 운영환경에 배포하고, 공개 페이지·자료·관리자 권한과 기존 고유 주소를 확인한다. |
 
@@ -89,3 +89,26 @@
 | 관련 PDF | [PC](screenshots/content-related-desktop-light.png) | [모바일](screenshots/content-related-mobile-dark.png) |
 | 자료 관리 | [PC](screenshots/content-materials-desktop-light.png) | [모바일](screenshots/content-materials-mobile-dark.png) |
 | 장비 미리보기 | [PC](screenshots/content-preview-desktop-light.png) | [모바일](screenshots/content-preview-mobile-dark.png) |
+
+### STEP 3-8 · PDF 자동생성·뷰어·공통 참고자료 및 게시
+
+2026-12-08. 웹 작성 PDF와 통합 PDF 생성, 업로드 원본 제공, PDF.js 뷰어, 참고자료 버전 관리, Tiptap 각주 및 검토 후 게시를 연결했다. 운영 설정과 재현 방법은 [PDF 문서](PDF.md)에 기록했다.
+
+- **통과** · `npm run typecheck`, `npm run lint`, `npm run build`, `npm run check:data`, `npm run check:public`, `npm run check:admin`, `npm run check:content`, `npm run check:pdf`.
+- **통과** · 격리된 Chromium에서 생성한 개별 3쪽·통합 8쪽 PDF를 Poppler로 읽었다. 한글 서식, A4 여백, 사진과 여러 쪽에 걸친 표, QR 장비 주소, 쪽번호, 출처와 고정 참고자료 링크를 확인했다. 업로드 바이트 보존, 능동 콘텐츠·쪽수 한도 차단, 생성 실패 후 재시도를 검사했다.
+- **통과** · Chromium PC 1,440px와 모바일 390px에서 페이지 이동·입력, 확대·축소, 너비 맞춤, 전체화면, 텍스트 검색, 다운로드와 각주를 확인했다. 인쇄용 페이지를 렌더링하고 브라우저 인쇄 호출을 확인했다. 인증·공개 상태에 따른 Range 응답과 미리보기 종료 후 각주 포커스도 검사했다.
+- **통과** · 격리된 D1·R2에서 공통 참고자료 등록·승인, 복수 장비 참조, 새 파일 교체 후 고정 URL 유지 및 이전 버전 보존을 확인했다. 최초 게시, 동시 게시 충돌, 생성 중과 검토 이후의 편집 충돌, 미인증 게시 차단, 생성 실패 시 공개본 유지, 게시 교체 후 슬러그 유지와 비공개 전환 후 파일 차단을 검사했다.
+- **실패 후 재검증 통과** · Wrangler 기본 설정 경로에 쓰기 권한이 없어 검증용 임시 경로를 사용했다. 로컬 Worker의 리디렉션 옵션, 전체화면 전환, 각주 버튼 클릭 영역과 통합본 쪽번호 표시를 수정하고 다시 확인했다.
+- **미실행** · 실제 Cloudflare Browser Run과 운영 Access·D1·R2 검증, 실제 운영 QR 주소 확정, 물리 프린터 출력, 유료 플랜 활성화 및 운영 배포.
+
+| 화면 | 검증 기록 |
+| --- | --- |
+| PDF 생성 진행 | [화면](screenshots/pdf-step38-generation.png) |
+| 개별 PDF | [첫 페이지](screenshots/pdf-step38-individual.png) · [예시 PDF](screenshots/pdf-step38-individual.pdf) |
+| 통합 PDF | [첫 페이지](screenshots/pdf-step38-combined.png) · [예시 PDF](screenshots/pdf-step38-combined.pdf) |
+| 게시 검토 | [화면](screenshots/pdf-step38-publishing-review.png) |
+| 공통 참고자료 | [화면](screenshots/pdf-step38-reference-management.png) |
+| Tiptap 각주 삽입 | [화면](screenshots/pdf-step38-footnote-editor.png) |
+| PDF 뷰어 | [PC](screenshots/pdf-step38-viewer-desktop.png) · [모바일](screenshots/pdf-step38-viewer-mobile.png) |
+| 각주 미리보기 | [PC](screenshots/pdf-step38-footnote-desktop.png) · [모바일](screenshots/pdf-step38-footnote-mobile.png) |
+| 게시 후 장비 상세 | [화면](screenshots/pdf-step38-published-detail.png) |

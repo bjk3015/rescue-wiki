@@ -1,5 +1,7 @@
+import { PdfActions, PdfDialog, type PdfResource } from '../pdf/PdfDialog'
+import { pdfName } from '../../shared/pdf'
 import { ChevronDown, ExternalLink } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { filePath, type EquipmentDetail } from '../../shared/public-equipment'
 import { EquipmentPhoto } from './EquipmentResults'
 import { LoadNotice } from './EquipmentListings'
@@ -16,7 +18,7 @@ const sections = [
   ['related', '관련 자료'],
 ] as const
 
-function SectionContent({ section, item, assetPath }: { section: typeof sections[number][0]; item: EquipmentDetail; assetPath: typeof filePath }) {
+function SectionContent({ section, item, assetPath, readPdf }: { section: typeof sections[number][0]; item: EquipmentDetail; assetPath: typeof filePath; readPdf: (resource: PdfResource) => void }) {
   const empty = <p className="muted">등록된 내용이 없습니다.</p>
   if (section === 'specs') return item.specs.length ? (
     <table className="spec-table">
@@ -43,14 +45,15 @@ function SectionContent({ section, item, assetPath }: { section: typeof sections
       <h3>{document.title}</h3>
       {document.source && <p className="muted">{document.source}</p>}
       {document.description && <p>{document.description}</p>}
-      {document.document && <SafeDocument document={document.document} imageIds={document.imageIds} assetPath={assetPath} />}
-      {document.fileId && <div className="document-actions">
-        <a href={assetPath(document.fileId)} target="_blank" rel="noreferrer">PDF 열람</a>
-        <a href={assetPath(document.fileId)} download>PDF 다운로드</a>
-      </div>}
+      {document.document && <SafeDocument document={document.document} imageIds={document.imageIds} assetPath={assetPath} footnotes={document.footnotes}
+        openReference={(id, title) => readPdf({ title, name: pdfName(title), source: `/api/references/${encodeURIComponent(id)}/pdf`, reference: true })} />}
+      {document.fileId && <PdfActions resource={resource(item, document.title, assetPath(document.fileId))}
+        open={() => readPdf(resource(item, document.title, assetPath(document.fileId!)))} />}
     </li>
   ))}</ul> : empty
 }
+
+const resource = (item: EquipmentDetail, title: string, source: string) => ({ title, source, name: pdfName(item.name, item.model, title) })
 
 function jumpToSection() {
   const id = window.location.hash.slice(1)
@@ -63,6 +66,7 @@ function jumpToSection() {
 }
 
 export function EquipmentArticle({ item, assetPath = filePath }: { item: EquipmentDetail; assetPath?: typeof filePath }) {
+  const [pdf, setPdf] = useState<PdfResource>()
   useEffect(() => {
     jumpToSection()
     window.addEventListener('hashchange', jumpToSection)
@@ -86,6 +90,8 @@ export function EquipmentArticle({ item, assetPath = filePath }: { item: Equipme
               : <time dateTime={updated.toISOString()}>{updated.toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}</time>}</dd></div>
           </dl>
         </div>
+        {item.combinedId && <PdfActions label="전체 장비정보 PDF 열람" resource={resource(item, '전체 장비정보', assetPath(item.combinedId))}
+          open={() => setPdf(resource(item, '전체 장비정보', assetPath(item.combinedId!)))} />}
       </header>
       <nav className="card equipment-toc" aria-labelledby="toc-title">
         <h2 id="toc-title">목차</h2>
@@ -100,9 +106,10 @@ export function EquipmentArticle({ item, assetPath = filePath }: { item: Equipme
       {sections.map(([id, title]) => (
         <details key={id} className="card equipment-section-panel" id={id} open>
           <summary><h2>{title}</h2><ChevronDown size={18} aria-hidden="true" /></summary>
-          <div className="section-content"><SectionContent section={id} item={item} assetPath={assetPath} /></div>
+          <div className="section-content"><SectionContent section={id} item={item} assetPath={assetPath} readPdf={setPdf} /></div>
         </details>
       ))}
+      {pdf && <PdfDialog resource={pdf} close={() => setPdf(undefined)} />}
     </article>
   )
 }

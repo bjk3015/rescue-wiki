@@ -1,3 +1,4 @@
+import { serveFile, type StoredFile } from './file-response'
 import { loadContent, validateContent, writeContent } from './content-data'
 import type { AdminDetail, BasicEquipment } from '../shared/admin-equipment'
 import { type DocumentItem, type EquipmentDetail, youtubeUrl } from '../shared/public-equipment'
@@ -198,8 +199,8 @@ export async function saveEquipment(db: D1DatabaseSession, id: string, request: 
     db.prepare(`DELETE FROM equipment_aliases WHERE revision_id = ? AND EXISTS (${exists})`).bind(item.revisionId, ...guard),
     addAliases(db, item.revisionId, basic.aliases, exists, guard),
     db.prepare(`UPDATE content_items SET generated_asset_id = NULL
-      WHERE revision_id = ? AND generated_asset_id IS NOT NULL AND (section = 'combined' OR ?)
-        AND EXISTS (${exists})`).bind(item.revisionId, Number(!unchanged), ...guard),
+      WHERE revision_id = ? AND generated_asset_id IS NOT NULL
+        AND EXISTS (${exists})`).bind(item.revisionId, ...guard),
     ...(content ? writeContent(db, item.revisionId, content, condition, guard) : []),
     db.prepare(`UPDATE equipment_revisions SET category_id = ?, name = ?, manufacturer = ?, model = ?,
       service_life_years = ?, change_note = ?, cover_asset_id = ?, editor_id = ?, updated_at = CURRENT_TIMESTAMP, edit_version = edit_version + 1
@@ -266,33 +267,41 @@ export async function changeVisibility(db: D1DatabaseSession, id: string, action
     const result = await db.prepare(`${rows} DELETE FROM equipment_publications WHERE equipment_id IN (${guard})`).bind(...args).run()
     return result.meta.changes ? json({ ok: true }) : conflict()
   }
-  return problem(409, item.publishable
-    ? 'PDF 생성 및 검토 기능이 연결된 후 게시할 수 있습니다.'
-    : '게시하려면 승인된 통합 PDF와 연결 자료가 필요합니다.')
+  return problem(405, '지원하지 않는 요청 방식입니다.')
 }
 
-export async function preview(db: D1DatabaseSession, id: string, published: boolean) {
+export async function preview(db: D1DatabaseSession, id: string, published: boolean, review: string | null) {
   const [base, specs, content, videos] = await db.batch([
     db.prepare(`${rows} SELECT m.slug, r.name, r.manufacturer, r.model, r.cover_asset_id AS coverId,
       r.service_life_years AS serviceLife, r.updated_at AS updatedAt, p.path AS categoryPath,
-      '03-' || p.path AS categoryCode, p.label AS categoryLabel
+      '03-' || p.path AS categoryCode, p.label AS categoryLabel,
+      (SELECT generated_asset_id FROM content_items WHERE revision_id=r.id AND section='combined') AS combinedId
       FROM managed m JOIN equipment_revisions r ON r.id = CASE WHEN ?2 THEN m.publicationId ELSE m.revisionId END
-      JOIN paths p ON p.id = r.category_id WHERE m.id = ?1`).bind(id, Number(published)),
+      JOIN paths p ON p.id = r.category_id WHERE m.id = ?1 AND (?3 IS NULL OR EXISTS (
+        SELECT 1 FROM pdf_generation_jobs j WHERE j.id=?3 AND j.revision_id=r.id AND j.edit_version=r.edit_version
+        AND j.state='ready' AND j.publication_id IS m.publicationId AND j.reference_snapshot = (
+          SELECT json_group_array(json_array(reference_id,version_id)) FROM (
+            SELECT reference_id,version_id FROM revision_pdf_references WHERE revision_id=r.id ORDER BY reference_id
+          )
+        )
+      ))`).bind(id, Number(published), review),
     ...[
       'SELECT label, value FROM specification_rows',
       `SELECT id, section, title, source, description, document_json AS document,
         coalesce(uploaded_asset_id, generated_asset_id) AS fileId,
-        (SELECT json_group_array(asset_id) FROM content_images WHERE content_id = content_items.id) AS images
+        (SELECT json_group_array(asset_id) FROM content_images WHERE content_id = content_items.id) AS images,
+        (SELECT json_group_array(json_object('anchor',f.anchor_id,'referenceId',f.reference_id,'title',v.title))
+          FROM footnotes f JOIN public_reference_versions v ON v.reference_id=f.reference_id WHERE f.content_id=content_items.id) AS notes
         FROM content_items`,
       'SELECT title, source, description, url FROM video_links',
     ].map((sql) => db.prepare(`${rows} ${sql} WHERE revision_id = (
       SELECT CASE WHEN ?2 THEN publicationId ELSE revisionId END FROM managed WHERE id = ?1
     ) ORDER BY position`).bind(id, Number(published))),
   ])
-  if (!base.results.length) return missing()
+  if (!base.results.length) return review ? problem(409, '검토한 수정본이 변경되었습니다. 새 PDF를 생성하고 다시 검토하세요.') : missing()
   return json({
     ...(base.results[0] as Record<string, unknown>), specs: specs.results,
-    documents: (content.results as (Omit<DocumentItem, 'imageIds'> & { images: string })[]).map(({ images, ...item }) => ({ ...item, imageIds: JSON.parse(images) })),
+    documents: (content.results as (Omit<DocumentItem, 'imageIds' | 'footnotes'> & { images: string; notes: string })[]).map(({ images, notes, ...item }) => ({ ...item, imageIds: JSON.parse(images), footnotes: JSON.parse(notes) })),
     videos: (videos.results as EquipmentDetail['videos']).flatMap((video) => {
       const url = youtubeUrl(video.url)
       return url ? [{ ...video, url }] : []
@@ -300,7 +309,7 @@ export async function preview(db: D1DatabaseSession, id: string, published: bool
   })
 }
 
-export async function adminAsset(db: D1DatabaseSession, files: R2Bucket, id: string, assetId: string, published: boolean, download = false) {
+export async function adminAsset(db: D1DatabaseSession, files: R2Bucket, id: string, assetId: string, published: boolean, request: Request, url: URL) {
   const asset = await db.prepare(`${rows}, selected AS (
     SELECT r.id, r.cover_asset_id FROM managed m JOIN equipment_revisions r
       ON r.id = CASE WHEN ?3 THEN m.publicationId ELSE m.revisionId END WHERE m.id = ?1
@@ -316,16 +325,6 @@ export async function adminAsset(db: D1DatabaseSession, files: R2Bucket, id: str
       SELECT 1 FROM equipment_assets ea WHERE ea.asset_id = a.id AND ea.equipment_id = ?1
         AND ea.verified_at IS NOT NULL AND ea.cleanup_candidate_at IS NULL AND EXISTS (SELECT 1 FROM selected)
     ))) AND a.id = ?2 AND a.access_state IN ('private', 'approved')`).bind(id, assetId, Number(published))
-    .first<{ object_key: string; media_type: string; size_bytes: number; original_name: string }>()
-  if (!asset) return missing()
-  const object = await files.get(asset.object_key)
-  if (!object || object.size !== asset.size_bytes) {
-    await object?.body.cancel()
-    return missing()
-  }
-  return new Response(object.body, { headers: {
-    'Content-Type': asset.media_type, 'Content-Length': String(object.size),
-    'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(asset.original_name).replace(/['()*]/g, (char) => '%' + char.charCodeAt(0).toString(16))}`,
-    'Content-Security-Policy': "default-src 'none'; sandbox",
-  } })
+    .first<StoredFile>()
+  return asset ? serveFile(files, asset, request, url) : missing()
 }

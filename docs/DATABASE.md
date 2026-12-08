@@ -84,3 +84,9 @@ ON CONFLICT (equipment_id) DO UPDATE SET
 의존성을 설치한 뒤 저장소 루트에서 `npm run check:data`를 실행한다. Wrangler가 검증 전용 로컬 D1과 R2를 열고 종료 시 폐기한다. 마이그레이션을 순서대로 적용하고 분류 시드, 외래 키, 게시 실패 시 이전 공개본 유지, 승인 취소 후 공개 조회 제한을 확인한다. R2는 다섯 파일 경로에서 등록·조회·삭제를 실행하고 조회한 바이트의 크기·MIME 유형·SHA-256이 D1 메타데이터와 일치하는지 검사한다.
 
 테스트는 로컬 D1·R2 바인딩과 SQL을 검증한다. Worker의 HTTP 파일 제공, 실제 이미지·PDF 파싱과 관리자 인증은 `check:content`와 `check:admin`에서 확인한다. Browser Run PDF 생성과 운영 배포는 후속 검증 범위다.
+
+## STEP 3-8 검토 기록과 작업 제한
+
+[0004_pdf_publishing.sql](../migrations/0004_pdf_publishing.sql)은 생성 작업, 산출 파일의 쪽수와 공통 참고자료 파일 검사 기록을 추가한다. `pdf_generation_jobs`는 수정본 ID, 편집 버전, 예상 공개본 ID, 참고자료 공개 버전 목록, 상태와 브라우저 시간을 저장한다. `pdf_generated_files`는 산출물을 작업 및 콘텐츠에 연결한다. 연결할 수 없거나 업로드가 끝나지 않은 파일에는 `equipment_assets` 또는 `reference_asset_checks`에 정리 후보 표시를 남긴다.
+
+게시 전에 자료 승인 상태와 스토리지 존재 여부를 다시 확인한다. 단일 게시 SQL은 `publishable_equipment_revisions`, 편집 버전, 현재 포인터와 검토 작업의 파일 집합을 조건으로 사용한다. 기존 게시 트리거가 같은 문장에서 수정본을 봉인한다. [PDF 생성·게시 절차](PDF.md)

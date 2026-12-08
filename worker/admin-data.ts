@@ -274,9 +274,62 @@ export const reviewFilesMatch = `NOT EXISTS (SELECT 1 FROM content_items c WHERE
   AND NOT EXISTS (SELECT 1 FROM pdf_generated_files f WHERE f.job_id=j.id AND f.content_id=c.id AND f.asset_id=c.generated_asset_id))
   AND EXISTS (SELECT 1 FROM content_items c WHERE c.revision_id=r.id AND c.section='combined')`
 
-export async function preview(db: D1DatabaseSession, id: string, published: boolean, review: string | null) {
+export async function revisionList(db: D1DatabaseSession, id: string) {
+  const result = await db.prepare(`SELECT r.id,r.revision_no AS version,r.name,r.updated_at AS updatedAt,
+    r.change_note AS note,r.editor_id AS editor,r.sealed_at IS NULL AS draft,p.revision_id=r.id AS published,
+    EXISTS(SELECT 1 FROM assets a WHERE a.access_state NOT IN ('approved','private') AND a.id IN (
+      SELECT r.cover_asset_id UNION SELECT uploaded_asset_id FROM content_items WHERE revision_id=r.id
+      UNION SELECT i.asset_id FROM content_images i JOIN content_items c ON c.id=i.content_id WHERE c.revision_id=r.id
+    )) AS unavailable
+    FROM equipment_revisions r LEFT JOIN equipment_publications p ON p.equipment_id=r.equipment_id
+    WHERE r.equipment_id=? ORDER BY r.revision_no DESC LIMIT 100`).bind(id).all()
+  return json(result.results)
+}
+
+export async function restoreRevision(db: D1DatabaseSession,id:string,source:string,editor:string) {
+  const target = crypto.randomUUID()
+  const [inserted] = await db.batch([
+    db.prepare(`INSERT INTO equipment_revisions(id,equipment_id,revision_no,category_id,name,manufacturer,model,
+      service_life_years,change_note,cover_asset_id,editor_id,based_on_revision_id)
+      SELECT ?,r.equipment_id,(SELECT max(revision_no)+1 FROM equipment_revisions WHERE equipment_id=e.id),
+      r.category_id,r.name,r.manufacturer,r.model,r.service_life_years,'이전 버전에서 복원',r.cover_asset_id,?,r.id
+      FROM equipment_revisions r JOIN equipment e ON e.id=r.equipment_id
+      WHERE e.id=? AND r.id=? AND r.sealed_at IS NOT NULL AND e.deleted_at IS NULL
+      AND NOT EXISTS(SELECT 1 FROM equipment_revisions WHERE equipment_id=e.id AND sealed_at IS NULL)`)
+      .bind(target,editor,id,source),
+    db.prepare(`INSERT INTO equipment_aliases(revision_id,alias) SELECT ?2,alias FROM equipment_aliases
+      WHERE revision_id=?1 AND EXISTS(SELECT 1 FROM equipment_revisions WHERE id=?2)`).bind(source,target),
+    ...copyContent(db,source,target,true),
+  ])
+  return inserted.meta.changes ? json({id:target},201) : problem(409,'기존 작업용 수정본을 정리하거나 복원할 봉인 버전을 확인하세요.')
+}
+
+export async function trashList(db: D1DatabaseSession, q:string) {
+  return json((await db.prepare(`${categoryPaths} SELECT e.id,e.deleted_at AS deletedAt,r.name,r.manufacturer,r.model,
+    p.label AS category,r.id AS revisionId FROM equipment e JOIN equipment_revisions r ON r.id=(
+      SELECT id FROM equipment_revisions WHERE equipment_id=e.id ORDER BY revision_no DESC LIMIT 1)
+    JOIN paths p ON p.id=r.category_id WHERE e.deleted_at IS NOT NULL AND instr(lower(r.name),lower(?))>0
+    ORDER BY e.deleted_at DESC LIMIT 100`).bind(q.slice(0,150)).all()).results)
+}
+
+export async function restoreTrash(db: D1DatabaseSession,id:string) {
+  const [, update] = await db.batch([
+    db.prepare(`DELETE FROM equipment_publications WHERE equipment_id=? AND EXISTS (
+      SELECT 1 FROM equipment WHERE id=? AND deleted_at IS NOT NULL
+    )`).bind(id,id),
+    db.prepare('UPDATE equipment SET deleted_at=NULL WHERE id=? AND deleted_at IS NOT NULL').bind(id),
+  ])
+  return update.meta.changes ? json({ok:true}) : conflict()
+}
+
+export async function preview(db: D1DatabaseSession, id: string, published: boolean, review: string | null, revision: string | null = null) {
+  const source = revision ? `${categoryPaths}, managed AS (
+    SELECT e.id,e.public_slug AS slug, r.id AS revisionId,NULL AS publicationId
+    FROM equipment e JOIN equipment_revisions r ON r.equipment_id=e.id WHERE r.id=?4
+  )` : rows
+  const args = revision ? [id,0,null,revision] : [id,Number(published),review]
   const [base, specs, content, videos] = await db.batch([
-    db.prepare(`${rows} SELECT m.slug, r.name, r.manufacturer, r.model, r.cover_asset_id AS coverId,
+    db.prepare(`${source} SELECT m.slug, r.name, r.manufacturer, r.model, r.cover_asset_id AS coverId,
       r.service_life_years AS serviceLife, r.updated_at AS updatedAt, p.path AS categoryPath,
       '03-' || p.path AS categoryCode, p.label AS categoryLabel,
       (SELECT generated_asset_id FROM content_items WHERE revision_id=r.id AND section='combined') AS combinedId
@@ -288,19 +341,19 @@ export async function preview(db: D1DatabaseSession, id: string, published: bool
             SELECT reference_id,version_id FROM revision_pdf_references WHERE revision_id=r.id ORDER BY reference_id
           )
         )
-      ))`).bind(id, Number(published), review),
+      ))`).bind(...args),
     ...[
       'SELECT label, value FROM specification_rows',
       `SELECT id, section, title, source, description, document_json AS document,
         coalesce(uploaded_asset_id, generated_asset_id) AS fileId,
         (SELECT json_group_array(asset_id) FROM content_images WHERE content_id = content_items.id) AS images,
-        (SELECT json_group_array(json_object('anchor',f.anchor_id,'referenceId',f.reference_id,'title',v.title))
+        (SELECT json_group_array(json_object('anchor',f.anchor_id,'referenceId',f.reference_id,'title',v.title,'version',v.id))
           FROM footnotes f JOIN public_reference_versions v ON v.reference_id=f.reference_id WHERE f.content_id=content_items.id) AS notes
         FROM content_items`,
       'SELECT title, source, description, url FROM video_links',
-    ].map((sql) => db.prepare(`${rows} ${sql} WHERE revision_id = (
+    ].map((sql) => db.prepare(`${source} ${sql} WHERE revision_id = (
       SELECT CASE WHEN ?2 THEN publicationId ELSE revisionId END FROM managed WHERE id = ?1
-    ) ORDER BY position`).bind(id, Number(published))),
+    ) ORDER BY position`).bind(...(revision ? args : args.slice(0,2)))),
   ])
   if (!base.results.length) return review ? problem(409, '검토한 수정본이 변경되었습니다. 새 PDF를 생성하고 다시 검토하세요.') : missing()
   return json({
@@ -314,9 +367,11 @@ export async function preview(db: D1DatabaseSession, id: string, published: bool
 }
 
 export async function adminAsset(db: D1DatabaseSession, files: R2Bucket, id: string, assetId: string, published: boolean, request: Request, url: URL) {
+  const revision = url.searchParams.get('revision')
   const asset = await db.prepare(`${rows}, selected AS (
     SELECT r.id, r.cover_asset_id FROM managed m JOIN equipment_revisions r
-      ON r.id = CASE WHEN ?3 THEN m.publicationId ELSE m.revisionId END WHERE m.id = ?1
+      ON r.id = CASE WHEN ?3 THEN m.publicationId ELSE m.revisionId END WHERE m.id = ?1 AND ?4 IS NULL
+    UNION SELECT id,cover_asset_id FROM equipment_revisions WHERE equipment_id=?1 AND id=?4
   ), linked AS (
     SELECT cover_asset_id AS id FROM selected UNION
     SELECT uploaded_asset_id FROM content_items WHERE revision_id IN (SELECT id FROM selected) UNION
@@ -325,10 +380,10 @@ export async function adminAsset(db: D1DatabaseSession, files: R2Bucket, id: str
       SELECT id FROM content_items WHERE revision_id IN (SELECT id FROM selected)
     )
   ) SELECT object_key, media_type, size_bytes, original_name FROM assets a
-    WHERE (a.id IN (SELECT id FROM linked) OR (?3 = 0 AND EXISTS (
+    WHERE (a.id IN (SELECT id FROM linked) OR (?4 IS NULL AND ?3 = 0 AND EXISTS (
       SELECT 1 FROM equipment_assets ea WHERE ea.asset_id = a.id AND ea.equipment_id = ?1
         AND ea.verified_at IS NOT NULL AND ea.cleanup_candidate_at IS NULL AND EXISTS (SELECT 1 FROM selected)
-    ))) AND a.id = ?2 AND a.access_state IN ('private', 'approved')`).bind(id, assetId, Number(published))
+    ))) AND a.id = ?2 AND a.access_state IN ('private', 'approved')`).bind(id, assetId, Number(published), revision)
     .first<StoredFile>()
   return asset ? serveFile(files, asset, request, url) : missing()
 }

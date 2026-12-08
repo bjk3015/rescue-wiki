@@ -1,3 +1,4 @@
+import { useSiteSettings } from './VisitorTools'
 import {
   ArrowUpRight, Binoculars, Droplets, Hammer, LayoutGrid, Mountain,
   Scissors, Shield, Weight, Wrench,
@@ -19,10 +20,12 @@ const categoryIcons = {
 } satisfies Record<(typeof equipmentCategories)[number]['code'], typeof Wrench>
 
 export function HomePage() {
+  const settings = useSiteSettings()
   return (
     <>
       <section className="card hero" aria-labelledby="home-title">
         <h1 id="home-title">구조위키</h1>
+        {settings.intro && <p>{settings.intro}</p>}
         <SearchForm />
       </section>
       <section className="categories" aria-labelledby="equipment-heading">

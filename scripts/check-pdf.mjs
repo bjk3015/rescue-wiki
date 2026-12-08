@@ -292,6 +292,8 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   assert.equal((await get(refAdmin)).equipment.length, 2)
   await assert.rejects(env.DB.prepare('DELETE FROM reference_publications WHERE reference_id=?').bind(reference.id).run(), /reference is used by published equipment/)
 
+  await mobile.locator('.footnote-button').click()
+  await mobile.waitForSelector('.pdf-reference .pdf-sheet:not([hidden]) canvas')
   const replacementPdf = await PDFDocument.create()
   replacementPdf.addPage([842, 595]).drawText('Replacement reference fixture', { x: 80, y: 400 })
   const replacement = await replacementPdf.save()
@@ -299,6 +301,12 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   assert.deepEqual(Buffer.from(await (await api(refPublic + '/pdf')).arrayBuffer()), pdf)
   await change(refAdmin + '/approve', 200, { versionId: updated.versionId, publishedId: reference.versionId })
   assert.deepEqual(Buffer.from(await (await api(refPublic + '/pdf')).arrayBuffer()), Buffer.from(replacement))
+  await api(refPublic + '/pdf?version=' + reference.versionId, 404, {auth:false, headers:{Range:'bytes=0-7'}})
+  const pinned = await api(refPublic + '/pdf?version=' + updated.versionId, 206, {auth:false, headers:{Range:'bytes=0-7'}})
+  assert.deepEqual(Buffer.from(await pinned.arrayBuffer()), Buffer.from(replacement.subarray(0,8)))
+  await mobile.evaluate(() => document.dispatchEvent(new window.Event('visibilitychange')))
+  await mobile.waitForFunction(() => document.querySelector('.pdf-reference [role=alert]')?.textContent.includes('버전이 변경되었습니다'))
+  await mobile.locator(aria('PDF 미리보기 닫기')).click()
   assert.equal((await get(refAdmin)).versions.length, 2)
   assert.equal((await get(publicDetail)).documents.find((entry) => entry.section === 'usage').footnotes[0].referenceId, reference.id)
 

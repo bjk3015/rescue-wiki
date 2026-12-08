@@ -53,6 +53,7 @@ npm run check:public
 npm run check:admin
 npm run check:content
 npm run check:pdf
+npm run check:operations
 npm run preview
 ```
 
@@ -84,3 +85,5 @@ Cloudflare 구성은 [공식 React + Vite 가이드](https://developers.cloudfla
 - [관리자 인증·장비 관리 설계와 운영 설정 절차](docs/ADMIN.md)
 - [문서 편집 및 자료 관리](docs/CONTENT.md)
 - [PDF 생성·공통 참고자료·게시 설정과 검증](docs/PDF.md)
+- [운영 편의 기능과 운영 설정](docs/OPERATIONS.md)
+- [백업과 격리 복원](docs/BACKUP.md)

@@ -1,0 +1,15 @@
+export const backupTables = [
+  'categories','assets','equipment','equipment_revisions','equipment_publications','equipment_aliases',
+  'specification_rows','content_items','content_images','video_links','reference_documents',
+  'reference_versions','reference_publications','footnotes','correction_requests','equipment_daily_views',
+  'site_settings','equipment_assets','reference_asset_checks','pdf_generation_jobs','pdf_generated_files',
+] as const
+export const backupVersion = 1
+export const backupSchema = 5
+export const backupLimit = 8 * 1024 ** 2
+export type BackupRow = Record<string,string|number|null>
+export interface BackupManifest {
+  version: number; schema: number; createdAt: string;
+  tables: Record<string,BackupRow[]>;
+  files: {key:string;size:number;sha256:string;data:string}[];
+}

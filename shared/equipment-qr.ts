@@ -4,7 +4,7 @@ export function equipmentAddress(configuredOrigin: string | undefined, slug: str
   const origin = configuredOrigin ? new URL(configuredOrigin) : new URL('https://rescue-wiki.example')
   if (!['http:', 'https:'].includes(origin.protocol) || origin.pathname !== '/' || origin.search || origin.hash
     || origin.username || origin.password || !/^[a-z0-9-]+$/.test(slug)) throw new Error('장비 고유 주소 설정을 확인하세요.')
-  return { url: new URL(`/equipment/${slug}`, origin).href, origin: origin.origin, test: !configuredOrigin || origin.protocol !== 'https:' || origin.hostname.endsWith('.test') }
+  return { url: new URL(`/equipment/${slug}`, origin).href, origin: origin.origin, test: !configuredOrigin || origin.protocol !== 'https:' || /(^localhost$|\.(test|example|invalid|localhost)$|(^|\.)example\.(com|net|org)$|^\d+\.|^\[)/.test(origin.hostname) }
 }
 
 export function equipmentQrSvg(url: string) {

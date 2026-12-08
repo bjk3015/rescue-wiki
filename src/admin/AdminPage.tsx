@@ -1,3 +1,4 @@
+import { BackupPage, HistoryPage, OperationsMetrics, QrPage, ReportsPage, SettingsPage, StatisticsPage, TrashPage } from './OperationsPages'
 import {
   Archive, BarChart3, ClipboardList, Files, Home, LayoutDashboard, LogOut, MessageSquareWarning, Plus, Settings,
 } from 'lucide-react'
@@ -16,6 +17,8 @@ const menus = [
   ['장비 관리', '/admin/equipment', ClipboardList],
   ['자료 관리', '/admin/materials', Files],
   ['오류 및 수정 요청', '/admin/requests', MessageSquareWarning],
+  ['QR코드', '/admin/qr', ClipboardList],
+  ['백업 관리', '/admin/backup', Archive],
   ['통계', '/admin/statistics', BarChart3],
   ['휴지통', '/admin/trash', Archive],
   ['환경설정', '/admin/settings', Settings],
@@ -49,10 +52,11 @@ function Dashboard() {
   const counts = result?.data?.counts
   return <div className="admin-stack">
     <header className="admin-title"><h1>대시보드</h1>{newLink}</header>
+    <OperationsMetrics />
     {counts && result.data ? <>
       <dl className="admin-metrics">
         {([['전체 등록', counts.total], ['공개', counts.published], ['비공개', counts.private], ['수정 작업 중', counts.drafting]] as const)
-          .map(([label, count]) => <div className="card admin-panel" key={label}><dt>{label}</dt><dd>{count}건</dd></div>)}
+          .map(([label, count], index) => <div className="card admin-panel" key={label}><dt><a href={'/admin/equipment' + ['', '?state=public', '?state=private', '?state=draft'][index]}>{label}</a></dt><dd>{count}건</dd></div>)}
       </dl>
       <p className="muted">수정 작업 중에는 비공개 임시저장과 공개 장비의 별도 수정본이 포함됩니다. 공개·비공개 집계와 중복됩니다.</p>
       <section className="card admin-panel">
@@ -189,12 +193,20 @@ export function AdminPage({ url }: { url: URL }) {
 
   const path = url.pathname.replace(/\/$/, '')
   const active = menus.find(([, href]) => path === href || (href !== '/admin' && path.startsWith(href + '/')))
+  const historyRoute = /^\/admin\/equipment\/([\w-]+)\/history$/.exec(path)
   const itemRoute = /^\/admin\/equipment\/([\w-]+)(\/preview)?$/.exec(path)
   let content
   if (path === '/admin') content = <Dashboard />
   else if (path === '/admin/equipment') content = <EquipmentList url={url} />
   else if (path === '/admin/equipment/new') content = <NewEquipment />
   else if (path === '/admin/materials') content = <MaterialsPage />
+  else if (historyRoute) content = <HistoryPage id={historyRoute[1]} initial={url.searchParams.get('revision')} />
+  else if (path === '/admin/requests') content = <ReportsPage />
+  else if (path === '/admin/qr') content = <QrPage />
+  else if (path === '/admin/statistics') content = <StatisticsPage />
+  else if (path === '/admin/trash') content = <TrashPage />
+  else if (path === '/admin/settings') content = <SettingsPage />
+  else if (path === '/admin/backup') content = <BackupPage />
   else if (itemRoute) content = itemRoute[2] ? <Preview id={itemRoute[1]} published={url.searchParams.get('version') === 'published'} review={url.searchParams.get('review')} />
     : <EditEquipment id={itemRoute[1]} expired={expired} renew={renew} />
   else content = <section className="card admin-panel"><h1>{active?.[0] ?? '페이지를 찾을 수 없습니다'}</h1>
@@ -212,9 +224,9 @@ export function AdminPage({ url }: { url: URL }) {
   return <div className="admin-shell">
     <aside className="card admin-panel admin-sidebar">
       <div className="admin-account"><strong>관리자</strong><span className="muted">{session.data.email}</span></div>
-      <nav aria-label="관리자 메뉴">{menus.map(([label, href, Icon], index) =>
+      <nav aria-label="관리자 메뉴">{menus.map(([label, href, Icon]) =>
         <a key={href} className="button button-quiet" href={href} aria-current={href === active?.[1] ? 'page' : undefined}>
-          <Icon size={17} aria-hidden="true" />{label}{index > 2 && <small>준비 중</small>}
+          <Icon size={17} aria-hidden="true" />{label}
         </a>)}</nav>
       <div className="admin-account-actions">
         <a className="button button-quiet" href="/"><Home size={17} aria-hidden="true" /> 사용자 화면</a>

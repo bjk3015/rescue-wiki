@@ -1,3 +1,4 @@
+import { equipmentAddress } from '../shared/equipment-qr'
 import { contentLabels, type ContentNode } from '../shared/content-document'
 import { pdfName, type PdfReview } from '../shared/pdf'
 import { referencePath } from '../shared/reference'
@@ -218,12 +219,14 @@ export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
     status,
     async generate(db: D1DatabaseSession, env: Env, id: string, expected: ExpectedEdit) {
       const item = await equipmentDetail(db, id)
+      const address = equipmentAddress(env.PUBLIC_SITE_ORIGIN, 'check')
+      if (address.test && !(env.DEPLOYMENT_MODE === 'local' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.ADMIN_ORIGIN ?? ''))) return problem(409,'게시용 HTTPS 서비스 주소를 먼저 설정하세요.')
       if (!item || !item.draftId || !matchesEdit(item, expected) || expected.publicationId !== item.publicationId) return conflict()
       const reusable = await db.prepare(`SELECT j.id FROM pdf_generation_jobs j JOIN equipment_revisions r ON r.id=j.revision_id
         JOIN publishable_equipment_revisions p ON p.id=r.id
         WHERE r.id IN (${activeRevision}) AND j.edit_version=r.edit_version AND j.publication_id IS ?
-        AND j.state='ready' AND j.reference_snapshot=${referenceSnapshot} AND ${reviewFilesMatch}
-        ORDER BY j.started_at DESC LIMIT 1`).bind(item.revisionId, item.id, item.editVersion, item.publicationId, item.publicationId).first<string>('id')
+        AND j.state='ready' AND j.reference_snapshot=${referenceSnapshot} AND ${reviewFilesMatch} AND j.service_origin=?
+        ORDER BY j.started_at DESC LIMIT 1`).bind(item.revisionId, item.id, item.editVersion, item.publicationId, item.publicationId, address.origin).first<string>('id')
       if (reusable) {
         const stored = await db.prepare(`SELECT ${assetColumns} FROM assets a WHERE a.id IN (${linkedInputs}
           UNION SELECT asset_id FROM pdf_generated_files WHERE job_id=?2)`).bind(item.revisionId, reusable).all<FileInput>()
@@ -241,15 +244,15 @@ export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
       } catch (error) { return problem(422, error instanceof Error ? error.message : '필수 자료와 파일 승인 상태를 확인하세요.') }
       const now = Date.now()
       const jobId = crypto.randomUUID()
-      const started = await db.prepare(`INSERT INTO pdf_generation_jobs(id,revision_id,edit_version,publication_id,reference_snapshot,state,started_at,expires_at)
-        SELECT ?1,r.id,r.edit_version,?2,${referenceSnapshot},'running',?3,?4 FROM equipment_revisions r
+      const started = await db.prepare(`INSERT INTO pdf_generation_jobs(id,revision_id,edit_version,publication_id,reference_snapshot,state,started_at,expires_at,service_origin)
+        SELECT ?1,r.id,r.edit_version,?2,${referenceSnapshot},'running',?3,?4,?10 FROM equipment_revisions r
         WHERE r.id IN (${revisionMask})
           AND NOT EXISTS (SELECT 1 FROM pdf_generation_jobs WHERE state='running' AND expires_at >= ?3)
           AND NOT EXISTS (SELECT 1 FROM pdf_generation_jobs WHERE started_at > ?3 - 21000)
           AND (SELECT coalesce(sum(CASE WHEN finished_at IS NULL THEN 60000 ELSE browser_ms END),0)
             FROM pdf_generation_jobs WHERE started_at >= ?5) <= 420000`)
         .bind(jobId, item.publicationId, now, now + 90_000, now - now % 86_400_000,
-          item.revisionId, item.id, item.editVersion, item.publicationId).run()
+          item.revisionId, item.id, item.editVersion, item.publicationId,address.origin).run()
       if (!started.meta.changes) return problem(429, '다른 PDF 생성이 진행 중이거나 생성 간격 또는 일일 사용 한도에 도달했습니다.')
       let browserMs = 0
       try {
@@ -271,11 +274,13 @@ export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
     async publish(db: D1DatabaseSession, env: Env, id: string, expected: ExpectedEdit, expiresAt: number) {
       if (!expected.reviewId || !(expected.publicationId === null || typeof expected.publicationId === 'string'))
         return problem(409, '통합 PDF를 생성하고 현재 수정본을 검토한 뒤 게시하세요.')
+      const address = equipmentAddress(env.PUBLIC_SITE_ORIGIN, 'check')
+      if (address.test && !(env.DEPLOYMENT_MODE === 'local' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.ADMIN_ORIGIN ?? ''))) return problem(409,'게시용 HTTPS 서비스 주소를 먼저 설정하세요.')
       const args = [expected.revisionId, id, expected.editVersion, expected.publicationId]
       const guard = `r.id IN (${activeRevision}) AND j.id=? AND j.state='ready' AND j.edit_version=r.edit_version
-        AND j.publication_id IS ? AND j.reference_snapshot=${referenceSnapshot} AND ${reviewFilesMatch}
+        AND j.publication_id IS ? AND j.service_origin=? AND j.reference_snapshot=${referenceSnapshot} AND ${reviewFilesMatch}
         AND EXISTS (SELECT 1 FROM publishable_equipment_revisions p WHERE p.id=r.id)`
-      const bindings = [...args, expected.reviewId, expected.publicationId]
+      const bindings = [...args, expected.reviewId, expected.publicationId,address.origin]
       if (!await db.prepare(`SELECT 1 FROM pdf_generation_jobs j JOIN equipment_revisions r ON r.id=j.revision_id WHERE ${guard}`).bind(...bindings).first()) return conflict()
       const files = await db.prepare(`SELECT ${assetColumns} FROM assets a WHERE a.id IN (${linkedInputs}
         UNION SELECT asset_id FROM pdf_generated_files WHERE job_id=?2)`).bind(expected.revisionId, expected.reviewId).all<FileInput>()

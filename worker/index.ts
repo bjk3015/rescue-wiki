@@ -1,12 +1,17 @@
+import { publicOperations, verifyChallenge, type ChallengeVerifier } from './operations'
 import { publicReference } from './references'
 import { adminHandler, adminPath, type Env } from './admin'
 import { json, publicRequest } from './public-equipment'
 
-export function createWorker(admin = adminHandler()): ExportedHandler<Env> {
+export function createWorker(admin = adminHandler(), verify: ChallengeVerifier = verifyChallenge): ExportedHandler<Env> {
   return {
     async fetch(request, env) {
       const url = new URL(request.url)
       if (adminPath(url.pathname)) return admin(request, url, env)
+      if (url.pathname === '/api/settings' || /\/(view|corrections)$/.test(url.pathname) && url.pathname.startsWith('/api/equipment/')) {
+        try { return await publicOperations(request, url, env, verify) }
+        catch { return json({ error: '요청을 처리할 수 없습니다.' }, 503) }
+      }
       const known = /^\/api\/(?:health$|equipment(?:\/|$)|categories\/|files\/|references\/)/.test(url.pathname)
       if (!known) return json({ error: 'Not Found' }, 404)
       if (request.method !== 'GET' && !(request.method === 'HEAD' && /^\/api\/(files|references)\//.test(url.pathname))) {

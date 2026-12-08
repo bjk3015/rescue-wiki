@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -8,7 +8,7 @@ import { createTestHarness } from 'wrangler'
 const issuer = 'https://test-only.cloudflareaccess.com'
 const audience = 'rescue-wiki-local-tests'
 
-export async function startAdminHarness({ printUrl } = {}) {
+export async function startAdminHarness({ printUrl, operations, production } = {}) {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   const key = { ...publicKey.export({ format: 'jwk' }), kid: 'ephemeral' }
   const temp = await mkdtemp(join(tmpdir(), 'rescue-admin-'))
@@ -27,7 +27,7 @@ export async function startAdminHarness({ printUrl } = {}) {
       migrations_dir: resolve('migrations'),
     }],
     r2_buckets: [{ binding: 'FILES', bucket_name: 'admin-test' }],
-    vars: { TEST_ACCESS_KEY: JSON.stringify(key), ...(printUrl ? { TEST_PRINT_URL: printUrl } : {}) },
+    vars: { TEST_ACCESS_KEY: JSON.stringify(key), ...(printUrl ? { TEST_PRINT_URL: printUrl } : {}), ...(operations ? { TEST_OPERATIONS: randomUUID() } : {}), ...(production ? {TEST_PRODUCTION_MODE:'true'} : {}) },
   }))
   const harness = createTestHarness({ workers: [{ configPath }] })
   const close = async () => {

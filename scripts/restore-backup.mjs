@@ -12,8 +12,10 @@ const invariant = (condition, message) => { if (!condition) throw new Error(mess
 export async function restoreBackup(file, apply = false) {
   invariant((await stat(file)).size <= backupLimit,'백업 크기 한도를 초과했습니다.')
   const archive = JSON.parse(await readFile(file,'utf8'))
-  invariant(archive?.version === backupVersion && archive.schema === backupSchema && Number.isFinite(Date.parse(archive.createdAt)), '백업 형식 또는 스키마 버전이 일치하지 않습니다.')
-  invariant(Object.keys(archive.tables).length === backupTables.length && backupTables.every(table => Array.isArray(archive.tables[table]) && archive.tables[table].length <= 2000), '백업 테이블 목록이 일치하지 않습니다.')
+  invariant(archive?.version === backupVersion && [5, backupSchema].includes(archive.schema) && Number.isFinite(Date.parse(archive.createdAt)), '백업 형식 또는 스키마 버전이 일치하지 않습니다.')
+  const sourceTables = archive.schema === 5 ? backupTables.filter(table => !table.startsWith('insight_')) : backupTables
+  invariant(Object.keys(archive.tables).length === sourceTables.length && sourceTables.every(table => Array.isArray(archive.tables[table]) && archive.tables[table].length <= 2000), '백업 테이블 목록이 일치하지 않습니다.')
+  if (archive.schema === 5) archive.tables.pdf_generation_jobs = archive.tables.pdf_generation_jobs.map(row => ({...row,layout_version:1}))
   invariant(Array.isArray(archive.files),'파일 목록이 누락되었습니다.')
   const assets = new Map(archive.tables.assets.filter(asset => asset.access_state !== 'pending').map(asset => [asset.object_key,asset]))
   const files = new Map()
@@ -26,7 +28,7 @@ export async function restoreBackup(file, apply = false) {
     files.set(file.key,data)
   }
   invariant(files.size === assets.size,'백업에 필요한 파일이 누락되었습니다.')
-  const totals = Object.fromEntries(backupTables.map(table => [table,archive.tables[table].length]))
+  const totals = Object.fromEntries(sourceTables.map(table => [table,archive.tables[table].length]))
   const summary = { target:'격리된 임시 D1·R2', createdAt:archive.createdAt,tables:totals,files:files.size }
   if (!apply) return summary
   const {env,close} = await startAdminHarness()
@@ -35,8 +37,8 @@ export async function restoreBackup(file, apply = false) {
     const triggers = (await db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' ORDER BY name").all()).results
     const statements = [db.prepare('PRAGMA defer_foreign_keys=ON'),
       ...triggers.map(trigger => db.prepare(`DROP TRIGGER "${trigger.name.replaceAll('"','""')}"`)),
-      db.prepare('DELETE FROM categories')]
-    for (const table of backupTables) {
+      db.prepare('DELETE FROM categories'), ...(archive.schema === 5 ? [] : [db.prepare('DELETE FROM insight_categories')])]
+    for (const table of sourceTables) {
       const keys = (await db.prepare(`PRAGMA table_xinfo(${table})`).all()).results.filter(column => column.hidden === 0).map(column => column.name)
       for (const row of archive.tables[table]) {
         invariant(row && Object.keys(row).filter(key => keys.includes(key)).length === keys.length
@@ -56,7 +58,7 @@ export async function restoreBackup(file, apply = false) {
       const restored = await env.FILES.get(key)
       invariant(restored && hash(Buffer.from(await restored.arrayBuffer())) === hash(data),'복원된 파일의 체크섬이 다릅니다.')
     }
-    for (const table of backupTables) {
+    for (const table of sourceTables) {
       const restored = (await db.prepare(`SELECT * FROM ${table}`).all()).results
       const ordered = rows => rows.map(row => JSON.stringify(Object.entries(row).sort())).sort()
       invariant(JSON.stringify(ordered(restored)) === JSON.stringify(ordered(archive.tables[table])), '복원된 데이터가 다릅니다.')

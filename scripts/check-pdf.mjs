@@ -46,7 +46,7 @@ async function inspectOutput(bytes, name, temporary, slug, combined = false) {
     assert.ok(Math.abs(page.getHeight() - PageSizes.A4[1]) < 1)
   }
   const text = execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' })
-  for (const required of ['소방 구조장비 정보 통합관리 시스템', '한글 문서 출력 검증', '표 행 27', '본문 사진 예시', '검증용 QR 주소', '공통 참고자료 검증', slug]) {
+  for (const required of ['구조위키 · 구조정보 공유 플랫폼', '한글 문서 출력 검증', '표 행 27', '본문 사진 예시', '검증용 QR 주소', '공통 참고자료 검증', slug]) {
     assert.ok(text.replace(/\s+/g, ' ').includes(required), `PDF 내용 누락 ${required}`)
   }
   assert.match(text, /1\s*\/\s*\d+/)
@@ -320,7 +320,10 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   assert.equal((await get(publicDetail)).combinedId, combined.id)
   print.control(undefined)
   await cooldown()
+  const beforeLong = Date.now()
   const retry = await change(base + '/pdf', 200, revision)
+  const longElapsed = Date.now()-beforeLong
+  const longTiming = await env.DB.prepare('SELECT browser_ms,finished_at-started_at AS elapsed FROM pdf_generation_jobs WHERE id=?').bind(retry.id).first()
   assert.equal(retry.state, 'ready')
   const working = await latest(created.id)
   const reversed = structuredClone(working.content)
@@ -366,4 +369,24 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   await change(base + '/unpublish', 200, await latest(created.id))
   await api(publicDetail, 404, { auth: false })
   await api(`/api/files/${original}`, 404, { auth: false, headers: { Range: 'bytes=0-1' } })
+
+  const short = await change(root + '/equipment',201,{...basic,name:'짧은 연속 출력 검증'})
+  const shortBase = root + '/equipment/' + short.id
+  const currentShort = await latest(short.id)
+  const shortDocuments = ['usage','maintenance','precautions'].map(section => ({...usage,key:'short-' + section,section,
+    title:section,source:null,document:{type:'doc',content:[paragraph('페이지를 나누지 않는 짧은 본문')]},footnotes:[]}))
+  const shortDraft = await change(shortBase,200,{...currentShort,content:{coverId:null,specs:[],videos:[],documents:shortDocuments}},'PUT')
+  await cooldown()
+  const before = Date.now()
+  const shortReview = await change(shortBase + '/pdf',200,{...shortDraft,publicationId:null})
+  const shortElapsed = Date.now()-before
+  const shortFile = shortReview.files.find(entry => entry.combined)
+  assert.equal(shortFile.pages,1)
+  const shortBytes = new Uint8Array(await (await api(shortBase + '/files/' + shortFile.id)).arrayBuffer())
+  if (reportDir) await writeFile(output(reportDir,'short-continuous.pdf'),shortBytes)
+  const shortTiming = await env.DB.prepare('SELECT browser_ms,finished_at-started_at AS elapsed FROM pdf_generation_jobs WHERE id=?').bind(shortReview.id).first()
+  t.diagnostic(JSON.stringify({
+    short:{pages:shortFile.pages,requestMs:shortElapsed,...shortTiming},
+    long:{pages:combined.pages,requestMs:longElapsed,...longTiming},
+  }))
 })

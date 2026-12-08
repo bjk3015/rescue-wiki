@@ -40,3 +40,6 @@ jobs:
         env:
           CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
       - run: npm run check:readiness
+      - run: npm run check:experience
+        env:
+          CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}

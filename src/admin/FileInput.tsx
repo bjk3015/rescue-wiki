@@ -1,3 +1,4 @@
+import { preparePhoto } from './prepare-photo'
 import { useEffect, useState } from 'react'
 import type { UploadKind } from '../../shared/content-document'
 
@@ -10,25 +11,27 @@ export function FileInput({ kind, onUpload, disabled = false }: {
   const [busy, setBusy] = useState(false)
   const pdf = kind === 'uploaded_pdf'
   useEffect(() => {
-    if (!file || pdf || !['image/png', 'image/jpeg'].includes(file.type)) return
+    if (!file || pdf || !['image/png', 'image/jpeg', 'image/webp', 'image/bmp', 'image/gif'].includes(file.type)) return
     const url = URL.createObjectURL(file)
     setPreview(url)
     return () => URL.revokeObjectURL(url)
   }, [file, pdf])
   async function upload() {
     if (!file) return
-    const maxMiB = pdf ? 25 : 10
+    const maxMiB = 25
     if (file.size > maxMiB * 1024 ** 2) {
       setMessage(`파일은 ${maxMiB} MiB까지 등록할 수 있습니다.`)
       return
     }
     setBusy(true)
-    setMessage('')
+    setMessage(pdf ? '업로드 중…' : '사진 확인 및 변환 중…')
     try {
-      await onUpload(file)
+      const prepared = pdf ? file : await preparePhoto(file)
+      setMessage('업로드 중…')
+      await onUpload(prepared)
       setFile(undefined)
       setPreview('')
-      setMessage('업로드 완료')
+      setMessage(pdf ? '업로드 완료' : '사진 업로드 및 연결 완료. 저장 상태를 확인하세요.')
     } catch (error) {
       setMessage((error as Error).message)
     } finally {
@@ -37,7 +40,7 @@ export function FileInput({ kind, onUpload, disabled = false }: {
   }
   const label = pdf ? 'PDF 파일' : kind === 'cover' ? '대표사진 파일' : '본문 사진 파일'
   return <div className="content-file-input">
-    <label>{label}<input type="file" accept={pdf ? '.pdf,application/pdf' : '.jpg,.jpeg,.png,image/jpeg,image/png'}
+    <label>{label}<input type="file" accept={pdf ? '.pdf,application/pdf' : 'image/*,.heic,.heif'}
       disabled={disabled || busy} onChange={(event) => {
         setFile(event.target.files?.[0]); setPreview(''); setMessage(''); event.target.value = ''
       }} /></label>

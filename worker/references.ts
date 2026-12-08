@@ -1,3 +1,4 @@
+import { uploadQuota, type UsageEnv } from './usage'
 import { problem, readJson } from './admin-data'
 import { readBytes } from './content-assets'
 import { serveFile, type StoredFile } from './file-response'
@@ -43,7 +44,7 @@ async function detail(db: D1DatabaseSession, id: string) {
   return versions.results.length ? json({ versions: versions.results, equipment: equipment.results }) : missing()
 }
 
-async function save(db: D1DatabaseSession, files: R2Bucket, request: Request, url: URL, editor: string, id?: string) {
+async function save(db: D1DatabaseSession, files: R2Bucket, request: Request, url: URL, editor: string, id: string | undefined, usageEnv: UsageEnv) {
   let fields = url.searchParams
   const header = request.headers.get('X-Rescue-Reference')
   if (header) {
@@ -70,6 +71,7 @@ async function save(db: D1DatabaseSession, files: R2Bucket, request: Request, ur
     if (original.length > 255 || !/^[^/\\\p{Cc}]+\.pdf$/iu.test(original)) return problem(415, 'PDF 파일명을 확인하세요.')
     const bytes = await readBytes(request, maxUploadPdfBytes)
     if (!bytes) return problem(413, '참고자료 PDF는 25 MiB까지 등록할 수 있습니다.')
+    if (!await uploadQuota(db,usageEnv,bytes.length)) return problem(413,'관리자가 설정한 신규 업로드 한도에 도달했습니다.')
     try { await checkedPdf(bytes) } catch { return problem(422, 'PDF의 형식, 쪽수와 능동 콘텐츠를 확인하세요.') }
     asset = crypto.randomUUID()
     const key = `references/${referenceId}/${asset}.pdf`
@@ -128,7 +130,7 @@ async function approve(db: D1DatabaseSession, files: R2Bucket, request: Request,
   return result.meta.changes ? json({ ok: true }) : conflict()
 }
 
-export async function adminReferences(db: D1DatabaseSession, files: R2Bucket, request: Request, url: URL, editor: string, path: string) {
+export async function adminReferences(db: D1DatabaseSession, files: R2Bucket, request: Request, url: URL, editor: string, path: string, usageEnv: UsageEnv = {}) {
   const match = /^\/api\/admin\/references(?:\/([\w:-]+)(?:\/(approve|files)(?:\/([\w:-]+))?)?)?$/.exec(path)
   if (!match) return missing()
   const [, id, action, version] = match
@@ -142,7 +144,7 @@ export async function adminReferences(db: D1DatabaseSession, files: R2Bucket, re
   if (action === 'approve' && !version && method === 'POST') return approve(db, files, request, id)
   if (action) return missing()
   if (method === 'GET') return id ? detail(db, id) : search(db, url)
-  if ((!id && method === 'POST') || (id && method === 'PUT')) return save(db, files, request, url, editor, id)
+  if ((!id && method === 'POST') || (id && method === 'PUT')) return save(db, files, request, url, editor, id, usageEnv)
   return problem(405, '지원하지 않는 요청 방식입니다.')
 }
 

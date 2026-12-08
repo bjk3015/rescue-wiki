@@ -1,0 +1,112 @@
+import { lazy, Suspense, useState, type FormEvent } from 'react'
+import { emptyDocument, type ContentNode } from '../../shared/content-document'
+import { insightStates, suggestionStates, type InsightCategory, type InsightPost } from '../../shared/insights'
+import { adminFetch, mutate, useAdminData } from './admin-client'
+const DocumentEditor = lazy(() => import('./DocumentEditor').then(module => ({default:module.DocumentEditor})))
+
+const route = '/insights'
+const screen = '/admin/insights'
+
+function Edit({item,categories}: {item?:InsightPost;categories:InsightCategory[]}) {
+  const [document,setDocument] = useState<ContentNode>(item ? JSON.parse(item.document) : emptyDocument)
+  const [busy,setBusy] = useState(false)
+  const [status,setStatus] = useState('')
+  async function save(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const button = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null
+    const state = button?.value ?? 'draft'
+    if ((state === 'deleted' || state === 'published') && !window.confirm(state === 'deleted'
+      ? '이 게시글을 삭제하시겠습니까? 목록에서 복원할 수 있습니다.' : '공식 자료와 외부 공개 가능 여부를 확인했습니까?')) return
+    const data = Object.fromEntries(new FormData(event.currentTarget))
+    setBusy(true)
+    try {
+      const {id} = await mutate<{id:string}>(route + (item ? '/' + item.id : ''),item ? 'PUT' : 'POST',{
+        title:data.title,categoryId:data.categoryId,document,state,pinned:data.pinned === 'on',version:item?.version,
+      })
+      window.location.assign(screen + '?id=' + id)
+    } catch (error) { setStatus((error as Error).message); setBusy(false) }
+  }
+  return <form className="card operations-form" onSubmit={save}>
+    <h2>{item ? '게시글 편집' : '게시글 작성'}</h2>
+    {item && <p>현재 상태 {insightStates[item.state]}</p>}
+    <label>제목<input name="title" required minLength={2} maxLength={150} defaultValue={item?.title} /></label>
+    <label>분류<select name="categoryId" required defaultValue={item?.categoryId}>{categories.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+    <label><input name="pinned" type="checkbox" defaultChecked={item?.pinned === 1} /> 중요 게시글 상단 고정</label>
+    {item && item.state !== 'deleted' ? <Suspense fallback={<p role="status">편집기를 불러오는 중…</p>}><DocumentEditor id={item.id} value={document} footnotes={[]} onChange={setDocument}
+      disabled={busy} allowFootnotes={false} imagePath={asset => '/api/admin/insights/' + item.id + '/files/' + asset}
+      upload={async (_kind,file) => {
+        const asset = await adminFetch<{id:string}>('/insights/' + item.id + '/files',{
+          method:'POST',body:file,headers:{'Content-Type':file.type,'X-Rescue-CSRF':'1'},
+        })
+        return asset.id
+      }} /></Suspense> : !item && <p>초안을 만든 뒤 본문과 사진을 편집할 수 있습니다.</p>}
+    <div className="content-controls">
+      {item?.state === 'deleted' ? <button className="button button-primary" value="private" disabled={busy}>비공개로 복원</button> : <>
+        <button className="button button-quiet" value="draft" disabled={busy}>{item ? '임시저장' : '초안 만들기'}</button>
+        {item && <>
+          <button className="button button-primary" value="published" disabled={busy}>게시</button>
+          <button className="button button-quiet" value="private" disabled={busy}>비공개</button>
+          <button className="button button-quiet" value="deleted" disabled={busy}>삭제</button>
+        </>}
+      </>}
+    </div>
+    {status && <p role="alert">{status}</p>}
+  </form>
+}
+
+type Suggestion = {id:string;title:string;message:string;category:string;state:keyof typeof suggestionStates}
+
+export function InsightsAdmin({url}: {url:URL}) {
+  const [refresh,setRefresh] = useState(0)
+  const [notice,setNotice] = useState('')
+  const [busy,setBusy] = useState(false)
+  const [offset,setOffset] = useState(0)
+  const [suggestionOffset,setSuggestionOffset] = useState(0)
+  const selected = url.searchParams.get('id')
+  const list = useAdminData<{items:InsightPost[];categories:InsightCategory[]}>(route + '?refresh=' + refresh + '&offset=' + offset)
+  const item = useAdminData<InsightPost>(selected && selected !== 'new' ? route + '/' + selected : null)
+  const suggestions = useAdminData<Suggestion[]>(route + '/suggestions?refresh=' + refresh + '&offset=' + suggestionOffset)
+  async function change(path:string,method:'PUT'|'POST',data:Record<string,unknown>) {
+    setBusy(true)
+    try {
+      await mutate(path,method,data)
+      setNotice('저장했습니다.')
+      setRefresh(value => value + 1)
+    } catch (error) { setNotice((error as Error).message) }
+    finally { setBusy(false) }
+  }
+  return <div className="admin-stack">
+    <header className="admin-title"><h1>구조 인사이트 관리</h1><a className="button button-primary" href={screen + '?id=new'}>게시글 작성</a></header>
+    {(list?.error || item?.error || suggestions?.error) && <p role="alert">{list?.error ?? item?.error ?? suggestions?.error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {list?.data && (selected === 'new' || item?.data) && <Edit key={selected} item={item?.data} categories={list.data.categories} />}
+    <section className="card operations-form"><h2>게시글</h2>
+      {!list?.data?.items.length && <p>표시할 게시글이 없습니다.</p>}
+      <ul className="content-list">{list?.data?.items.map(row => <li key={row.id}><a href={screen + '?id=' + row.id}>{row.title}</a> · {insightStates[row.state]}</li>)}</ul>
+      <nav className="content-controls" aria-label="관리 게시글 페이지">
+        {offset > 0 && <button className="button button-quiet" onClick={() => setOffset(offset-50)}>이전</button>}
+        {list?.data?.items.length === 50 && <button className="button button-quiet" onClick={() => setOffset(offset+50)}>다음</button>}
+      </nav>
+    </section>
+    <section className="card operations-form"><h2>게시글 분류</h2>
+      {[...(list?.data?.categories ?? []),{id:'',name:''}].map(row => <form className="content-controls" key={row.id} onSubmit={event => {
+        event.preventDefault()
+        void change(route + '/categories','POST',{id:row.id || undefined,name:new FormData(event.currentTarget).get('name')})
+      }}><label>{row.id ? '분류 이름' : '새 분류'}<input name="name" required minLength={2} maxLength={60} defaultValue={row.name} /></label>
+        <button className="button button-quiet" disabled={busy}>{row.id ? '이름 저장' : '분류 추가'}</button></form>)}
+    </section>
+    <section className="card operations-form"><h2>구조지식 건의 접수</h2>
+      {!suggestions?.data?.length && <p>표시할 건의가 없습니다.</p>}
+      {suggestions?.data?.map(row => <article className="content-row" key={row.id}>
+        <h3>{row.title}</h3><p>{row.category}</p><p style={{whiteSpace:'pre-wrap'}}>{row.message}</p>
+        <label>처리 상태<select disabled={busy} value={row.state} onChange={event => void change(route + '/suggestions/' + row.id,'PUT',{state:event.target.value})}>
+          {Object.entries(suggestionStates).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+        </select></label>
+      </article>)}
+      <nav className="content-controls" aria-label="건의 페이지">
+        {suggestionOffset > 0 && <button className="button button-quiet" onClick={() => setSuggestionOffset(suggestionOffset-50)}>이전</button>}
+        {suggestions?.data?.length === 50 && <button className="button button-quiet" onClick={() => setSuggestionOffset(suggestionOffset+50)}>다음</button>}
+      </nav>
+    </section>
+  </div>
+}

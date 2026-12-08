@@ -1,3 +1,4 @@
+import { InsightsPage } from './InsightsPage'
 import { FavoritesPage } from './VisitorTools'
 import { ReferencePage } from './ReferencePage'
 import { ArrowLeft } from 'lucide-react'
@@ -6,6 +7,8 @@ import { EquipmentPage } from './EquipmentPage'
 import { searchPath } from './public-paths'
 
 export function PublicPage({ path, query }: { path: string; query: string }) {
+  const insight = /^\/insights(?:\/([a-z0-9-]+))?$/.exec(path)
+  if (insight) return <InsightsPage id={insight[1]} />
   if (path === '/favorites') return <FavoritesPage />
   if (path === searchPath) return <SearchResults query={query} />
   const category = /^\/categories\/(\d+(?:-\d+){0,3})$/.exec(path)

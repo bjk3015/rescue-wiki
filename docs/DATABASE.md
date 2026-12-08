@@ -94,3 +94,17 @@ ON CONFLICT (equipment_id) DO UPDATE SET
 ## STEP 3-9 운영 데이터
 
 `0005_operations.sql`은 요청 구역과 처리 메모, 단기 접수 및 조회 중복 제어, 백업 기록과 PDF 생성 당시의 서비스 출처를 추가한다. 조회수는 `Asia/Seoul` 일별 집계를 사용한다. 백업은 D1 스냅샷과 불변 R2 파일의 크기·SHA-256을 검사한다. [백업과 검증 복원](BACKUP.md)
+
+## STEP 4-1 추가 스키마
+
+`0006_user_experience.sql`은 기존 장비 행과 공개 포인터를 유지한다.
+
+| 추가 항목 | 역할 |
+| --- | --- |
+| `pdf_generation_jobs.layout_version` | 이전 생성 작업 기본값 1, 연속 출력 생성 작업 2 |
+| `insight_categories` | 인사이트 게시글과 건의의 분류 |
+| `insight_posts` | 검증된 문서 JSON, 검색용 텍스트, 게시 상태, 고정 여부, 조회수와 편집 버전 |
+| `insight_assets` | 게시글별 이미지 소유 관계, 공용 `assets` 메타데이터와 연결 |
+| `insight_suggestions` | 익명 건의와 처리 상태 |
+
+게시글 버전이 바뀌면 이전 버전의 저장 요청은 409를 반환한다. 사진은 해당 게시글이 게시 상태이고 본문에 연결된 동안에 공개 API가 제공한다. 건의의 요청 제한에는 시간 구간별 해시를 사용한다.

@@ -1,3 +1,5 @@
+import { usage, type UsageEnv } from './usage'
+import { adminInsights } from './insights'
 import { adminBackup } from './backup'
 import { adminOperations, type OperationsEnv } from './operations'
 import { pdfPublishing } from './pdf-publishing'
@@ -12,7 +14,7 @@ import {
 } from './admin-data'
 import { json, type PublicEnv } from './public-equipment'
 
-export interface Env extends PublicEnv, AccessConfig, OperationsEnv {
+export interface Env extends PublicEnv, AccessConfig, OperationsEnv, UsageEnv {
   ASSETS: Fetcher
   BROWSER?: Fetcher
   PUBLIC_SITE_ORIGIN?: string
@@ -28,9 +30,10 @@ function loginPage(status: number) {
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · 구조위키</title>
     <style>:root{color-scheme:light dark}body{margin:0;font-family:system-ui,sans-serif}
       header{background:#008275;color:white;padding:1rem max(1rem,calc((100vw - 68rem)/2));font-weight:700}
+      header img{vertical-align:middle;border-radius:50%}
       main{max-width:32rem;margin:6vh auto;padding:1.5rem}a{color:inherit;margin-right:1rem}
       a:focus-visible{outline:2px solid #008275;outline-offset:4px}</style>
-    <header>TOOL · 구조위키</header><main><h1>${title}</h1>
+    <header><img src="/brand/rescue-wiki.png" width="36" height="36" alt=""> 구조위키</header><main><h1>${title}</h1>
     <p>관리자 계정은 이 사이트의 Cloudflare Access에서 인증합니다.</p>
     ${status === 401 ? '<a href="/admin">로그인 다시 시도</a>' : ''}
     <a href="/">일반 사용자 화면</a></main></html>`,
@@ -44,11 +47,13 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
 
   const db = env.DB.withSession('first-primary')
   const path = url.pathname.replace(/\/$/, '')
-  if (/^\/api\/admin\/references(?:\/|$)/.test(path)) return adminReferences(db, env.FILES, request, url, identity.sub, path.replace(/%3A/gi, ':'))
+  if (/^\/api\/admin\/insights(?:\/|$)/.test(path)) return adminInsights(db,env,request,url,path)
+  if (/^\/api\/admin\/references(?:\/|$)/.test(path)) return adminReferences(db, env.FILES, request, url, identity.sub, path.replace(/%3A/gi, ':'), env)
   if (/^\/api\/admin\/backup(?:\/|$)/.test(path)) return await adminBackup(db,env.FILES,request,path) ?? problem(404,'백업 경로를 찾을 수 없습니다.')
   const operations = await adminOperations(db, env, request, url, identity.sub, path)
   if (operations) return operations
   if (method === 'GET') {
+    if (path === '/api/admin/usage') return usage(db,env)
     if (path === '/api/admin/session') return json(identity)
     if (path === '/api/admin/files') return listAssets(db, url.searchParams)
     if (path === '/api/admin/dashboard') return dashboard(db)
@@ -72,7 +77,7 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
   const published = url.searchParams.get('version') === 'published'
   if (action === 'files' && assetId && (method === 'GET' || method === 'HEAD')) return adminAsset(db, env.FILES, id, assetId, published, request, url)
   if (action === 'files' && assetId && method === 'POST') return approveAsset(db, env.FILES, id, assetId, url.searchParams)
-  if (action === 'files' && !assetId && method === 'POST') return uploadAsset(db, env.FILES, request, id, url.searchParams)
+  if (action === 'files' && !assetId && method === 'POST') return uploadAsset(db, env.FILES, request, id, url.searchParams, env)
   if (assetId) return problem(404, '경로를 찾을 수 없습니다.')
   if (action === 'pdf' && method === 'GET') return pdf.status(db, id)
   if (action === 'preview' && method === 'GET') return preview(db, id, published, url.searchParams.get('review'))

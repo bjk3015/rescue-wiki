@@ -27,7 +27,7 @@ export function originAllowed(request: Request, env: OperationsEnv) {
   return request.headers.get('Origin') === origin && (!env.PUBLIC_SITE_ORIGIN || env.PUBLIC_SITE_ORIGIN === origin)
 }
 
-function caller(request: Request, env: OperationsEnv, url: URL) {
+export function caller(request: Request, env: OperationsEnv, url: URL) {
   if (env.DEPLOYMENT_MODE === 'local' && ['127.0.0.1', 'localhost'].includes(url.hostname)) {
     return 'loopback'
   }

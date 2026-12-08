@@ -7,6 +7,10 @@ const [width, height] = PageSizes.A4
 export interface PdfPart { bytes: Uint8Array; printed?: boolean }
 
 export async function combinePdf(parts: PdfPart[]) {
+  if (parts.length === 1 && parts[0].printed) {
+    const source = await checkedPdf(parts[0].bytes)
+    return {bytes:await numberPages(source), pages:source.getPageCount()}
+  }
   const combined = await PDFDocument.create()
   const printedPages = new Set<number>()
   for (const { bytes, printed } of parts) {
@@ -41,7 +45,7 @@ export async function combinePdf(parts: PdfPart[]) {
         y: y + (rotation === 90 || rotation === 180 ? drawnHeight : 0), rotate: degrees(-rotation), xScale: scale, yScale: scale })
     }
   }
-  return numberPages(combined, printedPages)
+  return {bytes:await numberPages(combined, printedPages), pages:combined.getPageCount()}
 }
 
 export async function numberPages(document: PDFDocument, printedPages?: Set<number>) {

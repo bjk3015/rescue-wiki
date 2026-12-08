@@ -89,13 +89,7 @@ function loadTurnstile() {
   return turnstileScript
 }
 
-export function CorrectionForm({item,siteKey}: {item:EquipmentDetail;siteKey:string|null}) {
-  const [kind,setKind] = useState('error')
-  const [section,setSection] = useState('other')
-  const [message,setMessage] = useState('')
-  const [token,setToken] = useState('')
-  const [status,setStatus] = useState('')
-  const [busy,setBusy] = useState(false)
+export function useTurnstile(siteKey: string | null, setToken: (value: string) => void, setStatus: (value: string) => void) {
   const widget = useRef<HTMLDivElement>(null)
   const widgetId = useRef<string>(undefined)
   useEffect(() => {
@@ -107,7 +101,18 @@ export function CorrectionForm({item,siteKey}: {item:EquipmentDetail;siteKey:str
       })
     }, (error: Error) => { if (active) setStatus(error.message) })
     return () => { active = false; if (widgetId.current) widgetApi()?.remove(widgetId.current) }
-  },[siteKey])
+  },[siteKey, setToken, setStatus])
+  return { widget, reset: () => { if (widgetId.current) widgetApi()?.reset(widgetId.current) } }
+}
+
+export function CorrectionForm({item,siteKey}: {item:EquipmentDetail;siteKey:string|null}) {
+  const [kind,setKind] = useState('error')
+  const [section,setSection] = useState('other')
+  const [message,setMessage] = useState('')
+  const [token,setToken] = useState('')
+  const [status,setStatus] = useState('')
+  const [busy,setBusy] = useState(false)
+  const { widget, reset } = useTurnstile(siteKey, setToken, setStatus)
   async function submit(event:FormEvent) {
     event.preventDefault()
     setBusy(true)
@@ -120,7 +125,7 @@ export function CorrectionForm({item,siteKey}: {item:EquipmentDetail;siteKey:str
       setStatus(response.ok ? '요청을 접수했습니다.' : data.error ?? '접수에 실패했습니다.')
       if (response.ok) setMessage('')
     } catch { setStatus('접수에 실패했습니다. 다시 시도하세요.') }
-    finally { setBusy(false); setToken(''); if (widgetId.current) widgetApi()?.reset(widgetId.current) }
+    finally { setBusy(false); setToken(''); reset() }
   }
   return <form className="card operations-form" onSubmit={submit}>
     <h2>오류 및 수정 요청</h2><p>대상 장비 {item.name}</p>

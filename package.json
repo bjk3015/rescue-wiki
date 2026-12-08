@@ -22,7 +22,9 @@
     "check:operations": "node --experimental-strip-types --test scripts/check-operations.mjs",
     "check:readiness": "node --test scripts/check-readiness.mjs",
     "release": "node scripts/release.mjs",
-    "backup:full": "node scripts/backup-full.mjs"
+    "backup:full": "node scripts/backup-full.mjs",
+    "check:experience": "node --test scripts/check-user-experience.mjs",
+    "check": "npm run check:data && npm run check:public && npm run check:admin && npm run check:content && npm run check:pdf && npm run check:operations && npm run check:readiness && npm run check:experience"
   },
   "dependencies": {
     "@cloudflare/puppeteer": "2.0.1",

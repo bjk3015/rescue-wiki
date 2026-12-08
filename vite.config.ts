@@ -37,5 +37,5 @@ function pdfAssets(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), pdfAssets(), cloudflare()],
+  plugins: [react(), tailwindcss(), pdfAssets(), cloudflare({ configPath: process.env.RESCUE_WRANGLER_CONFIG })],
 })

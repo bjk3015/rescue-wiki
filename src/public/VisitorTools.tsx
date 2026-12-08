@@ -141,16 +141,13 @@ export function useRecordView(slug: string, ready: boolean) {
     function record() {
       if (sent || document.visibilityState !== 'visible') return
       sent = true
-      let nonce = crypto.randomUUID()
       try {
         const key = 'rescue-view:' + slug
-        const last = JSON.parse(sessionStorage.getItem(key) ?? 'null')
-        if (last && Date.now() - last.time < 60000) nonce = last.nonce
-        else sessionStorage.setItem(key,JSON.stringify({nonce,time:Date.now()}))
+        const now = Date.now()
+        if (now - Number(sessionStorage.getItem(key)) < 60000) return
+        sessionStorage.setItem(key,String(now))
       } catch { /* 열람은 저장소 설정과 무관하게 작동한다. */ }
-      void fetch('/api/equipment/' + slug + '/view',{
-        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nonce}),keepalive:true,
-      }).catch(() => {})
+      void fetch('/api/equipment/' + slug + '/view',{method:'POST',keepalive:true}).catch(() => {})
     }
     record()
     document.addEventListener('visibilitychange', record)

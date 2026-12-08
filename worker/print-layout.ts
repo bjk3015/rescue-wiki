@@ -41,13 +41,14 @@ export function base64(bytes: Uint8Array) {
   return btoa(binary)
 }
 
-export function printContext(item: AdminEquipment, service: string | undefined, font: string) {
+export function printContext(item: AdminEquipment, service: string | undefined, font: string, staging: boolean) {
   const address = equipmentAddress(service, item.slug)
+  const test = address.test || staging
   const qr = encodeURIComponent(equipmentQrSvg(address.url))
   const saved = new Date(item.updatedAt.replace(' ', 'T') + (/[zZ]|[+-]\d{2}:?\d{2}$/.test(item.updatedAt) ? '' : 'Z'))
   const date = Number.isNaN(saved.getTime()) ? item.updatedAt.slice(0, 10) : saved.toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
   const footer = `<div style="box-sizing:border-box;width:100%; padding:0 15mm; display:flex;align-items:center;gap:3mm;font:8px sans-serif;color:#324f4a">
-    <img width="64" height="64" src="data:image/svg+xml,${qr}"><div>${escapeHtml(date)}${address.test ? ' · TEST URL' : ''}<br>${escapeHtml(address.url)}</div>
+    <img width="64" height="64" src="data:image/svg+xml,${qr}"><div>${escapeHtml(date)}${test ? ' · TEST URL' : ''}<br>${escapeHtml(address.url)}</div>
     </div>`
   const template = (label: string, body: string) => `<!doctype html><html lang="ko"><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
@@ -56,7 +57,7 @@ export function printContext(item: AdminEquipment, service: string | undefined, 
     <body><header><div class="brand"><span class="logo"><span aria-hidden="true">${logoIcons}</span>TOOL</span> 소방 구조장비 정보 통합관리 시스템</div>
     <h1>${escapeHtml(item.name)}</h1><p>${escapeHtml([item.manufacturer, item.model].filter(Boolean).join(' · '))}</p>
     <p class="metadata">${escapeHtml(label)} · 수정일 ${escapeHtml(date)}</p>
-    ${address.test ? '<p class="test">검증용 QR 주소</p>' : ''}</header>${body}</body></html>`
+    ${test ? '<p class="test">검증용 QR 주소</p>' : ''}</header>${body}</body></html>`
   return { ...address, template, footer }
 }
 

@@ -9,6 +9,9 @@ export interface OperationsEnv {
   TURNSTILE_SITE_KEY?: string
   TURNSTILE_SECRET?: string
   CORRECTION_RATE_SECRET?: string
+  VIEW_RATE_SECRET?: string
+  VIEW_LIMITER?: RateLimit
+  CORRECTION_LIMITER?: RateLimit
   DEPLOYMENT_MODE?: string
   PUBLIC_SITE_ORIGIN?: string
 }
@@ -24,6 +27,23 @@ export function originAllowed(request: Request, env: OperationsEnv) {
   return request.headers.get('Origin') === origin && (!env.PUBLIC_SITE_ORIGIN || env.PUBLIC_SITE_ORIGIN === origin)
 }
 
+function caller(request: Request, env: OperationsEnv, url: URL) {
+  if (env.DEPLOYMENT_MODE === 'local' && ['127.0.0.1', 'localhost'].includes(url.hostname)) {
+    return 'loopback'
+  }
+  return env.PUBLIC_SITE_ORIGIN === url.origin ? request.headers.get('CF-Connecting-IP') : null
+}
+
+export async function pruneViewWindows(db: D1Database) {
+  const before = Math.floor(Date.now() / 1000) - 600
+  const remove = db.prepare(`DELETE FROM view_windows WHERE rowid IN (
+    SELECT rowid FROM view_windows WHERE viewed_at < ? ORDER BY viewed_at LIMIT 5000
+  )`).bind(before)
+  for (let batch = 0; batch < 4; batch++) {
+    if ((await remove.run()).meta.changes < 5000) break
+  }
+}
+
 export type ChallengeVerifier = (token: string, env: OperationsEnv, host: string) => Promise<boolean>
 export const verifyChallenge: ChallengeVerifier = async (token, env, host) => {
   if (!env.TURNSTILE_SECRET || !env.TURNSTILE_SITE_KEY) return false
@@ -36,29 +56,35 @@ export const verifyChallenge: ChallengeVerifier = async (token, env, host) => {
 }
 
 export async function publicOperations(request: Request, url: URL, env: Env, verify: ChallengeVerifier) {
-  const db = env.DB.withSession('first-primary')
   if (url.pathname === '/api/settings' && request.method === 'GET') {
-    const values = await settings(db)
+    const values = await settings(env.DB.withSession('first-primary'))
     return json({ ...values, turnstileKey: values.corrections ? env.TURNSTILE_SITE_KEY ?? null : null })
   }
   const match = /^\/api\/equipment\/([a-z0-9-]{1,180})\/(view|corrections)$/.exec(url.pathname)
   if (!match || request.method !== 'POST') return problem(405, '지원하지 않는 요청 방식입니다.')
   if (!originAllowed(request, env)) return problem(403, '허용되지 않은 요청입니다.')
   const [, slug, action] = match
+  const visitor = caller(request, env, url)
+  const local = env.DEPLOYMENT_MODE === 'local'
   if (action === 'view') {
-    const value = await readJson(request,1000)
-    if (!value || typeof value.nonce !== 'string' || !/^[a-f0-9-]{36}$/.test(value.nonce)) return problem(400,'집계 요청을 확인하세요.')
-    const date = seoulDay()
-    const now = Math.floor(Date.now()/1000)
-    const digest = await sha256(new Uint8Array(new TextEncoder().encode(date+'|'+slug+'|'+value.nonce)))
-    await db.batch([
-      db.prepare('DELETE FROM view_windows WHERE viewed_at < ? OR view_date <> ?').bind(now-60,date),
-      db.prepare(`INSERT OR IGNORE INTO view_windows(equipment_id,visitor_digest,viewed_at,view_date)
-        SELECT equipment_id,?,?,? FROM public_equipment WHERE public_slug=?`).bind(digest,now,date,slug),
-    ])
+    if (!visitor || !env.VIEW_RATE_SECRET || (!local && !env.VIEW_LIMITER)
+      || request.headers.has('Cf-Access-Jwt-Assertion')) return new Response(null, { status: 204 })
+    if (env.VIEW_LIMITER && !(await env.VIEW_LIMITER.limit({ key: visitor })).success)
+      return new Response(null, { status: 204 })
+    const time = Date.now()
+    const date = seoulDay(time)
+    const now = Math.floor(time / 1000)
+    const digest = await sha256(new TextEncoder().encode([env.VIEW_RATE_SECRET, Math.floor(now / 60), visitor].join('|')))
+    await env.DB.prepare(`INSERT OR IGNORE INTO view_windows(equipment_id,visitor_digest,viewed_at,view_date)
+      SELECT equipment_id,?,?,? FROM public_equipment WHERE public_slug=?`).bind(digest,now,date,slug).run()
     return new Response(null, {status:204})
   }
-  if (!(await settings(db)).corrections || !env.CORRECTION_RATE_SECRET) return problem(503, '현재 수정 요청 접수를 이용할 수 없습니다.')
+  if (!visitor || !env.CORRECTION_RATE_SECRET || (!local && !env.CORRECTION_LIMITER))
+    return problem(503, '현재 수정 요청 접수를 이용할 수 없습니다.')
+  if (env.CORRECTION_LIMITER && !(await env.CORRECTION_LIMITER.limit({ key: visitor })).success)
+    return problem(429, '요청이 많습니다. 잠시 뒤 다시 시도하세요.')
+  const db = env.DB.withSession('first-primary')
+  if (!(await settings(db)).corrections) return problem(503, '현재 수정 요청 접수를 이용할 수 없습니다.')
   const data = await readJson(request, 11000)
   if (!data || typeof data.revisionId !== 'string' || typeof data.kind !== 'string' || !Object.hasOwn(requestKinds, data.kind)
     || typeof data.section !== 'string' || !Object.hasOwn(sections, data.section) || typeof data.message !== 'string'
@@ -70,7 +96,7 @@ export async function publicOperations(request: Request, url: URL, env: Env, ver
   if (!publicRow) return problem(404, '공개 장비를 찾을 수 없습니다.')
   if (publicRow !== data.revisionId) return problem(409, '공개 내용이 변경되었습니다. 장비를 다시 열어 주세요.')
   const window = Math.floor(Date.now() / 600_000)
-  const bucket = await sha256(new Uint8Array(new TextEncoder().encode([env.CORRECTION_RATE_SECRET, window, request.headers.get('CF-Connecting-IP') ?? 'unknown'].join('|'))))
+  const bucket = await sha256(new TextEncoder().encode([env.CORRECTION_RATE_SECRET, window, visitor].join('|')))
   const [, rate] = await db.batch([
     db.prepare('DELETE FROM correction_rate WHERE window < ?').bind(window),
     db.prepare(`INSERT INTO correction_rate VALUES(?,?,1)
@@ -159,7 +185,10 @@ export async function adminOperations(db: D1DatabaseSession, env: Env, request: 
       JOIN equipment_revisions r ON r.id=coalesce(p.revision_id,
         (SELECT id FROM equipment_revisions WHERE equipment_id=e.id ORDER BY revision_no DESC LIMIT 1))
       WHERE e.deleted_at IS NULL AND instr(lower(r.name),lower(?))>0 ORDER BY r.name,e.id LIMIT 100`).bind(q).all<{slug:string}>()
-    return json(rows.results.map(row => ({...row,...equipmentAddress(env.PUBLIC_SITE_ORIGIN,row.slug)})))
+    return json(rows.results.map(row => {
+      const address = equipmentAddress(env.PUBLIC_SITE_ORIGIN,row.slug)
+      return {...row,...address,test:address.test || env.DEPLOYMENT_MODE === 'staging'}
+    }))
   }
   if (path === '/api/admin/requests' && method === 'GET') {
     const state = url.searchParams.get('status') ?? ''

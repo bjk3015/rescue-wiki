@@ -36,9 +36,10 @@ test('운영 편의 기능과 격리 백업 복원', {timeout:140000}, async t =
   assert.equal(revision.revisionId,'current')
   assert.equal(seoulDay(Date.parse('2026-12-07T14:59:59Z')),'2026-12-07')
   assert.equal(seoulDay(Date.parse('2026-12-07T15:00:00Z')),'2026-12-08')
-  const nonce = randomUUID()
-  await Promise.all([post(equipment+'/view',{nonce},204),post(equipment+'/view',{nonce},204)])
-  await post('/api/equipment/fixture-private/view',{nonce},204)
+  await Promise.all([post(equipment+'/view',null,204),post(equipment+'/view',{nonce:randomUUID()},204)])
+  await post('/api/equipment/fixture-private/view',null,204)
+  await call(equipment+'/view',403,{method:'POST',headers:{Origin:'https://other.example'}})
+  await call(equipment+'/view',204,{method:'POST',headers:{Origin:origin,...auth}})
   await call('/api/admin/equipment/test/preview')
   await call('/api/files/related',206,{headers:{Range:'bytes=0-7'}})
   assert.equal((await get('/api/admin/statistics')).totals.today,1)
@@ -100,11 +101,12 @@ test('운영 편의 기능과 격리 백업 복원', {timeout:140000}, async t =
     ['trash','/admin/trash','a[href*="history?revision"]'],['backup','/admin/backup','a[href^="/api/admin/backup/"]'],
     ['settings','/admin/settings','input[value="구조위키 운영 검증"]'],
   ]
-  for (const mobile of [false,true]) {
+  for (const width of [1440, 768, 360, 390]) {
+    const mobile = width < 768
     const context = await printing.browser.createBrowserContext()
     const page = await context.newPage()
     page.setDefaultTimeout(12000)
-    await page.setViewport(mobile ? {width:390,height:844,isMobile:true,hasTouch:true} : {width:1440,height:1050})
+    await page.setViewport({width,height:mobile ? 844 : 1050,isMobile:mobile,hasTouch:mobile})
     await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:mobile ? 'dark' : 'light'}])
     await page.setCookie({name:'rescue-local-access',value:jwt,url:origin,httpOnly:true,sameSite:'Strict'})
     await page.setRequestInterception(true)
@@ -115,10 +117,20 @@ test('운영 편의 기능과 격리 백업 복원', {timeout:140000}, async t =
       else void request.abort().catch(()=>{})
     })
     const shot = async name => {
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth+2),name+' 가로 넘침')
-      if (folder) await page.screenshot({path:join(folder,`ops-${name}-${mobile?'mobile':'desktop'}.png`),fullPage:mobile})
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth+2),name+' 가로 넘침 '+width)
+      if (folder && [390,1440].includes(width)) await page.screenshot({path:join(folder,`ops-${name}-${mobile?'mobile':'desktop'}.png`),fullPage:mobile})
+    }
+    for (const [name, route, selector] of [
+      ['main','/','input[type=search]'],
+      ['category','/categories/01-099','.equipment-results li'],
+      ['search','/search?q=demo+alias','.equipment-results li'],
+    ]) {
+      await page.goto(origin + route)
+      await page.waitForSelector(selector)
+      await shot(name)
     }
     await page.goto(origin+'/equipment/fixture-equipment')
+    await shot('equipment')
     await page.locator('::-p-aria(즐겨찾기 등록)').click()
     await page.goto(origin+'/favorites')
     await page.waitForSelector('.equipment-results li')
@@ -156,7 +168,7 @@ test('운영 편의 기능과 격리 백업 복원', {timeout:140000}, async t =
         await page.emulateMediaType('screen')
       }
     }
-    if (mobile) {
+    if (width === 390) {
       const draft = await get('/api/admin/equipment/test')
       await post('/api/admin/equipment/test/unpublish',{revisionId:draft.revisionId,editVersion:draft.editVersion})
       await page.goto(origin+'/favorites')

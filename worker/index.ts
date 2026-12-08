@@ -1,10 +1,13 @@
-import { publicOperations, verifyChallenge, type ChallengeVerifier } from './operations'
+import { pruneViewWindows, publicOperations, verifyChallenge, type ChallengeVerifier } from './operations'
 import { publicReference } from './references'
 import { adminHandler, adminPath, type Env } from './admin'
 import { json, publicRequest } from './public-equipment'
 
 export function createWorker(admin = adminHandler(), verify: ChallengeVerifier = verifyChallenge): ExportedHandler<Env> {
   return {
+    async scheduled(_controller, env) {
+      await pruneViewWindows(env.DB)
+    },
     async fetch(request, env) {
       const url = new URL(request.url)
       if (adminPath(url.pathname)) return admin(request, url, env)

@@ -97,7 +97,7 @@ async function renderFiles(print: PrintPage, env: Env, item: NonNullable<Awaited
   for (const image of photos) images.set(image.id, `data:${image.mime};base64,${base64(await fileBytes(env.FILES, image))}`)
   const response = await env.ASSETS.fetch(new Request('https://assets.invalid/pdf-assets/print.woff2'))
   if (!response.ok || !response.headers.get('Content-Type')?.includes('woff2')) throw new Error('한글 인쇄 글꼴을 찾을 수 없습니다.')
-  const layout = printContext(item, env.PUBLIC_SITE_ORIGIN, base64(new Uint8Array(await response.arrayBuffer())))
+  const layout = printContext(item, env.PUBLIC_SITE_ORIGIN, base64(new Uint8Array(await response.arrayBuffer())), env.DEPLOYMENT_MODE === 'staging')
   let inputSize = uploadBytes
   async function render(title: string, body: string) {
     const bytes = await print({ html: layout.template(title, body), footer: layout.footer })

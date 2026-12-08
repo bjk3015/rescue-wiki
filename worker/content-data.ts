@@ -1,11 +1,13 @@
+import type { FootnoteLink } from '../shared/reference'
 import { contentLabels, youtubeSource, type EditableContent, type EditableDocument } from '../shared/content-document'
 import { identifier, inspectDocument } from './content-document'
 
 const itemColumns = `id, coalesce(editor_key, id) AS key, section, title, source, description,
   production_mode AS mode, document_json AS document, document_schema_version AS schemaVersion,
-  uploaded_asset_id AS fileId`
+  uploaded_asset_id AS fileId, (SELECT json_group_array(json_object('anchor',anchor_id,'referenceId',reference_id))
+    FROM footnotes WHERE content_id = content_items.id) AS notes`
 
-type StoredDocument = Omit<EditableDocument, 'document'> & { id: string; document: string | null }
+type StoredDocument = Omit<EditableDocument, 'document'> & { id: string; document: string | null; notes: string }
 
 export async function loadContent(db: D1DatabaseSession, revisionId: string, coverId: string | null) {
   const [specs, documents, videos] = await db.batch([
@@ -19,7 +21,7 @@ export async function loadContent(db: D1DatabaseSession, revisionId: string, cov
     documents: (documents.results as StoredDocument[]).map((row) => ({
       key: row.key, section: row.section, title: row.title, source: row.source, description: row.description,
       mode: row.mode, document: row.document === null ? null : JSON.parse(row.document),
-      schemaVersion: row.schemaVersion, fileId: row.fileId,
+      schemaVersion: row.schemaVersion, fileId: row.fileId, footnotes: JSON.parse(row.notes),
     })),
     videos: videos.results as EditableContent['videos'],
   }
@@ -42,7 +44,7 @@ export async function validateContent(db: D1DatabaseSession, id: string, revisio
     || !input.videos.every((row) => metadata(row) && text(row.url, 2048))) return null
   const previous = await db.batch([
     db.prepare(`SELECT ${itemColumns} FROM content_items WHERE revision_id = ? AND section <> 'combined'`).bind(revisionId),
-    db.prepare(`SELECT coalesce(c.editor_key, c.id) AS key, f.anchor_id AS anchor
+    db.prepare(`SELECT coalesce(c.editor_key, c.id) AS key, f.anchor_id AS anchor, f.reference_id AS referenceId
       FROM footnotes f JOIN content_items c ON c.id = f.content_id WHERE c.revision_id = ?`).bind(revisionId),
     db.prepare(`SELECT a.id, a.kind FROM assets a WHERE a.access_state IN ('private','approved') AND (
       EXISTS (SELECT 1 FROM equipment_assets ea WHERE ea.asset_id = a.id AND ea.equipment_id = ?
@@ -67,12 +69,13 @@ export async function validateContent(db: D1DatabaseSession, id: string, revisio
     }
   }
   const old = new Map((previous[0].results as StoredDocument[]).map((row) => [row.key, row]))
-  const footnotes = previous[1].results as { key: string; anchor: string }[]
+  const footnotes = previous[1].results as (FootnoteLink & { key: string })[]
   const assets = new Map((previous[2].results as { id: string; kind: string }[]).map((row) => [row.id, row.kind]))
   if (input.coverId !== null && assets.get(input.coverId) !== 'cover') return null
   const positions = { usage: 0, maintenance: 0, precautions: 0, related: 0 }
   const keys = new Set<string>()
   const documents = []
+  const referenceIds = new Set<string>()
   for (const item of input.documents) {
     if (!metadata(item) || !identifier(item.key) || keys.has(item.key) || !Object.hasOwn(contentLabels, item.section)) return null
     keys.add(item.key)
@@ -82,25 +85,36 @@ export async function validateContent(db: D1DatabaseSession, id: string, revisio
     const previousDocument = before?.document == null ? before?.document : JSON.stringify(JSON.parse(before.document))
     const sameDocument = document === previousDocument && item.schemaVersion === before?.schemaVersion
     let images: string[] = []
+    const links = item.footnotes === undefined ? notes.map(({ anchor, referenceId }) => ({ anchor, referenceId })) : item.footnotes
+    if (!Array.isArray(links) || links.length > 200 || links.some((link) => !link || !identifier(link.anchor) || !identifier(link.referenceId))
+      || new Set(links.map(({ anchor }) => anchor)).size !== links.length) return null
+    const preserveNotes = item.footnotes === undefined || (links.length === notes.length && links.every((link) =>
+      notes.some((note) => note.anchor === link.anchor && note.referenceId === link.referenceId)))
     if (item.mode === 'web') {
       if (item.fileId !== null) return null
-      if (!sameDocument) {
+      if (!sameDocument || !preserveNotes) {
         const inspection = inspectDocument(item.document)
-        if (item.schemaVersion !== 1 || !inspection || notes.some(({ anchor }) => !inspection.anchors.has(anchor))
-          || [...inspection.anchors].some((anchor) => !notes.some((note) => note.anchor === anchor))) return null
+        if (item.schemaVersion !== 1 || !inspection || links.length !== inspection.anchors.size
+          || links.some(({ anchor }) => !inspection.anchors.has(anchor))) return null
         images = [...inspection.imageIds]
         if (images.some((asset) => assets.get(asset) !== 'inline_image')) return null
       }
     } else if (item.mode !== 'upload' || document !== null || item.schemaVersion !== null
-      || !identifier(item.fileId) || assets.get(item.fileId) !== 'uploaded_pdf' || notes.length) return null
+      || !identifier(item.fileId) || assets.get(item.fileId) !== 'uploaded_pdf' || links.length || (!input.footnoteEdits && notes.length)) return null
+    if (!preserveNotes) links.forEach(({ referenceId }) => referenceIds.add(referenceId))
     documents.push({
       key: item.key, section: item.section, position: positions[item.section]++, title: item.title,
       source: item.source, description: item.description, mode: item.mode, document: sameDocument ? before?.document : document,
-      schemaVersion: item.schemaVersion, fileId: item.fileId, images,
+      schemaVersion: item.schemaVersion, fileId: item.fileId, images, links, preserveNotes,
       preserveImages: sameDocument && before?.mode === item.mode,
     })
   }
-  if (footnotes.some(({ key }) => !keys.has(key))) return null
+  if (footnotes.some(({ key }) => !keys.has(key) && input.footnoteEdits !== true)) return null
+  if (referenceIds.size) {
+    const found = await db.prepare(`SELECT count(*) AS count FROM reference_documents WHERE deleted_at IS NULL
+      AND id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify([...referenceIds])).first<number>('count')
+    if (found !== referenceIds.size) return null
+  }
   return {
     coverId: input.coverId,
     specs: input.specs.map(({ label, value }) => ({ label, value })),
@@ -142,6 +156,14 @@ export function writeContent(db: D1DatabaseSession, target: string, input: NonNu
           AND content_items.document_schema_version IS excluded.document_schema_version
           AND content_items.uploaded_asset_id IS excluded.uploaded_asset_id
           THEN content_items.generated_asset_id ELSE NULL END`, target, docs),
+    guarded(`DELETE FROM footnotes WHERE content_id IN (
+      SELECT c.id FROM content_items c JOIN json_each(?) j ON c.editor_key = j.value ->> '$.key'
+      WHERE c.revision_id = ? AND NOT (j.value ->> '$.preserveNotes')
+    ) AND @guard`, docs, target),
+    guarded(`INSERT INTO footnotes(content_id,anchor_id,reference_id)
+      SELECT c.id, n.value ->> '$.anchor', n.value ->> '$.referenceId'
+      FROM content_items c JOIN json_each(?) j ON c.editor_key = j.value ->> '$.key'
+      JOIN json_each(j.value, '$.links') n WHERE c.revision_id = ? AND NOT (j.value ->> '$.preserveNotes') AND @guard`, docs, target),
     guarded(`DELETE FROM content_images WHERE content_id IN (
       SELECT c.id FROM content_items c JOIN json_each(?) j ON c.editor_key = j.value ->> '$.key'
       WHERE c.revision_id = ? AND NOT (j.value ->> '$.preserveImages')

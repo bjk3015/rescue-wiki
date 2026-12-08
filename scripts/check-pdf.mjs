@@ -1,0 +1,361 @@
+/* global document, window, MutationObserver, structuredClone */
+import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
+import { execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm, writeFile, copyFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import process from 'node:process'
+import test from 'node:test'
+import { URL, URLSearchParams } from 'node:url'
+import { PDFDocument, PageSizes } from 'pdf-lib'
+import { decode } from 'fast-png'
+import jsQR from 'jsqr'
+import { startAdminHarness } from './fixtures/admin-harness.mjs'
+import { startChromiumPrint } from './fixtures/chromium-print.mjs'
+import { photo, pdf } from './fixtures/public-equipment.mjs'
+
+const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+const cell = (type, text) => ({ type, content: [paragraph(text)] })
+const reportDir = process.env.PDF_SCREENSHOTS
+const output = (base, file) => join(base, `pdf-step38-${file}`)
+const aria = (name) => `::-p-aria(${name})`
+
+function documentFixture(imageId) {
+  return { type: 'doc', content: [
+    { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: '한글 문서 출력 검증' }] },
+    { type: 'paragraph', content: [{ type: 'text', text: '한글 글꼴 및 강조를 확인합니다.', marks: [
+      { type: 'bold' }, { type: 'textStyle', attrs: { color: '#008275' } }, { type: 'highlight', attrs: { color: '#fff0a0' } },
+    ] }, { type: 'footnote', attrs: { anchorId: 'first-anchor' } }] },
+    ...(imageId ? [{ type: 'image', attrs: { assetId: imageId, alt: '본문 사진 예시' } }] : []),
+    { type: 'bulletList', content: [{ type: 'listItem', content: [paragraph('예시 목록 첫 항목')] }, { type: 'listItem', content: [paragraph('예시 목록 둘째 항목')] }] },
+    { type: 'table', content: [{ type: 'tableRow', content: [cell('tableHeader', '표의 항목'), cell('tableHeader', '검증 값')] },
+      ...Array.from({ length: 27 }, (_, index) => ({ type: 'tableRow', content: [cell('tableCell', `표 행 ${index + 1}`), cell('tableCell', '인쇄 페이지 분할 확인')] }))] },
+    ...Array.from({ length: 14 }, (_, index) => paragraph(`한글 검색 예시 ${index + 1}. PDF에서 긴 문서를 페이지 단위로 확인합니다.`)),
+    { type: 'paragraph', content: [{ type: 'text', text: '공통 참고자료 예시' }, { type: 'footnote', attrs: { anchorId: 'second-anchor' } }] },
+  ] }
+}
+
+async function inspectOutput(bytes, name, temporary, slug, combined = false) {
+  const path = output(temporary, `${name}.pdf`)
+  await writeFile(path, bytes)
+  const doc = await PDFDocument.load(bytes)
+  assert.ok(doc.getPageCount() > 1)
+  for (const page of doc.getPages()) {
+    assert.ok(Math.abs(page.getWidth() - PageSizes.A4[0]) < 1)
+    assert.ok(Math.abs(page.getHeight() - PageSizes.A4[1]) < 1)
+  }
+  const text = execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' })
+  for (const required of ['소방 구조장비 정보 통합관리 시스템', '한글 문서 출력 검증', '표 행 27', '본문 사진 예시', '검증용 QR 주소', '공통 참고자료 검증', slug]) {
+    assert.ok(text.replace(/\s+/g, ' ').includes(required), `PDF 내용 누락 ${required}`)
+  }
+  assert.match(text, /1\s*\/\s*\d+/)
+  if (combined) for (const required of ['장비 기본정보', '장비 제원', '영상 검증', '관련 PDF 검증', '출처 및 참고자료']) assert.ok(text.includes(required), required)
+  const stem = output(temporary, name)
+  execFileSync('pdftoppm', ['-f', '1', '-l', '1', '-r', '156', '-singlefile', '-png', path, stem])
+  const bitmap = decode(await readFile(stem + '.png'))
+  const cropWidth = Math.floor(bitmap.width * 0.2)
+  const cropHeight = Math.floor(bitmap.height * 0.1)
+  const rgba = new Uint8ClampedArray(cropWidth * cropHeight * 4)
+  for (let y = 0; y < cropHeight; y++) {
+    for (let x = 0; x < cropWidth; x++) {
+      const source = ((bitmap.height - cropHeight + y) * bitmap.width + x) * bitmap.channels
+      const target = (y * cropWidth + x) * 4
+      rgba.set(bitmap.data.subarray(source, source + 3), target)
+      rgba[target + 3] = 255
+    }
+  }
+  assert.equal(jsQR(rgba, cropWidth, cropHeight)?.data, `https://rescue-wiki.example/equipment/${slug}`)
+  if (reportDir) {
+    await copyFile(path, output(reportDir, `${name}.pdf`))
+    await copyFile(stem + '.png', output(reportDir, `${name}.png`))
+  }
+}
+
+test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일 뷰어', { timeout: 160_000 }, async (t) => {
+  const temporary = await mkdtemp(join(tmpdir(), 'rescue-pdf-'))
+  t.after(() => rm(temporary, { recursive: true, force: true }))
+  if (reportDir) await mkdir(reportDir, { recursive: true })
+  const print = await startChromiumPrint()
+  t.after(() => print.close())
+  const { harness, env, token, url, close } = await startAdminHarness({ printUrl: print.url })
+  t.after(close)
+  const origin = new URL(url).origin
+  const root = '/api/admin'
+  const jwt = token()
+  const api = async (path, status = 200, { body, method = 'GET', headers = {}, auth = true } = {}) => {
+    const change = method !== 'GET' && method !== 'HEAD'
+    const response = await harness.fetch(path, { method, body: body && !(body instanceof Uint8Array) ? JSON.stringify(body) : body,
+      headers: { ...(auth ? { 'Cf-Access-Jwt-Assertion': jwt } : {}),
+        ...(change ? { Origin: origin, 'X-Rescue-CSRF': '1', 'Content-Type': 'application/json' } : {}), ...headers } })
+    assert.equal(response.status, status, `${method} ${path}: ${response.status === status ? '' : await response.clone().text() + JSON.stringify(harness.getLogs().slice(-3))}`)
+    return response
+  }
+  const change = (path, status, body, method = 'POST') => api(path, status, { method, body }).then((response) => response.json())
+  const get = (path) => api(path).then((response) => response.json())
+  const latest = (id) => get(`${root}/equipment/${id}`)
+  const authorize = async (base, entry, asset) => {
+    await change(`${base}/files/${asset}?${new URLSearchParams({ revisionId: entry.revisionId, editVersion: entry.editVersion })}`, 200)
+  }
+  const upload = async (base, entry, name, kind, body, mime) => {
+    const params = new URLSearchParams({ revisionId: entry.revisionId, editVersion: entry.editVersion, kind, name })
+    return (await (await api(base + '/files?' + params, 201, { method: 'POST', headers: { 'Content-Type': mime }, body })).json()).id
+  }
+  const replaceReference = async (id, title, body, base) => {
+    const path = `${root}/references${id ? `/${id}` : ''}`
+    const fields = { title, source: '격리된 검증용 자료', description: '장비 운용 정보가 없는 샘플 PDF', note: '버전 검증', name: '검증.pdf', base }
+    return api(path, 201, { method: id ? 'PUT' : 'POST', body,
+      headers: { 'Content-Type': 'application/pdf', 'X-Rescue-Reference': encodeURIComponent(JSON.stringify(fields)) } }).then((response) => response.json())
+  }
+  const reference = await replaceReference(null, '공통 참고자료 검증', pdf)
+  const refAdmin = `${root}/references/${reference.id}`
+  const refPublic = `/api/references/${reference.id}`
+  await api(refPublic + '/pdf', 404, { auth: false, headers: { Range: 'bytes=0-15' } })
+  await change(refAdmin + '/approve', 200, { versionId: reference.versionId, publishedId: null })
+  assert.equal((await get(refPublic)).title, '공통 참고자료 검증')
+
+  const unsafe = await PDFDocument.create()
+  unsafe.addPage()
+  unsafe.addJavaScript('scripting-flag', 'void 0')
+  await api(`${root}/references?title=validation&name=probe.pdf`, 422, { method: 'POST', body: await unsafe.save(), headers: { 'Content-Type': 'application/pdf' } })
+  const oversized = await PDFDocument.create()
+  for (let index = 0; index < 161; index++) oversized.addPage()
+  await api(`${root}/references?title=validation&name=probe.pdf`, 422, { method: 'POST', body: await oversized.save(), headers: { 'Content-Type': 'application/pdf' } })
+
+  const basic = { name: 'PDF 검증용 장비', manufacturer: '테스트 제작사', model: '검증 모델', categoryId: 1, serviceLife: 5, note: null, aliases: [] }
+  const created = await change(root + '/equipment', 201, basic)
+  const base = `${root}/equipment/${created.id}`
+  const initial = await latest(created.id)
+  const cover = await upload(base, initial, '검증용 대표.png', 'cover', photo, 'image/png')
+  const inline = await upload(base, initial, '검증용 본문.png', 'inline_image', photo, 'image/png')
+  const original = await upload(base, initial, '원본 검증.pdf', 'uploaded_pdf', pdf, 'application/pdf')
+  const notes = ['first-anchor', 'second-anchor'].map((anchor) => ({ anchor, referenceId: reference.id }))
+  const usage = { key: 'print-usage', section: 'usage', title: '개별 PDF 검증', source: '출처 검증', description: null, mode: 'web',
+    document: documentFixture(inline), schemaVersion: 1, fileId: null, footnotes: notes }
+  const related = { key: 'print-related', section: 'related', title: '관련 PDF 검증', source: '원본 자료', description: null,
+    mode: 'upload', document: null, schemaVersion: null, fileId: original, footnotes: [] }
+  const content = { coverId: cover, specs: [{ label: '검증 항목', value: '예시 값' }], documents: [usage, related],
+    videos: [{ title: '영상 검증', source: 'YouTube', description: '원본 링크 예시', url: 'https://www.youtube.com/watch?v=example_123' }] }
+  const draft = { ...initial, ...await change(base, 200, { ...basic, ...initial, content }, 'PUT') }
+  const expected = { revisionId: draft.revisionId, editVersion: draft.editVersion, publicationId: null }
+  await change(base + '/pdf', 422, expected)
+  for (const id of [cover, inline, original]) await authorize(base, draft, id)
+  await api(`/api/files/${original}`, 404, { auth: false, headers: { Range: 'bytes=0-7' } })
+  await api(base + '/publish', 401, { method: 'POST', body: expected, auth: false })
+  const range = await api(base + '/files/' + original, 206, { headers: { Range: 'bytes=0-7' } })
+  assert.equal(range.headers.get('content-range'), `bytes 0-7/${pdf.length}`)
+  assert.equal(range.headers.get('accept-ranges'), 'bytes')
+  assert.deepEqual(Buffer.from(await range.arrayBuffer()), pdf.subarray(0, 8))
+  assert.equal((await api(base + '/files/' + original, 416, { headers: { Range: 'bytes=99999-' } })).headers.get('content-range'), `bytes */${pdf.length}`)
+  assert.deepEqual(Buffer.from(await (await api(base + '/files/' + original)).arrayBuffer()), pdf)
+  await api(base + '/files/' + original, 401, { headers: { Range: 'bytes=-8' }, auth: false })
+
+  const ui = await print.browser.newPage()
+  ui.setDefaultTimeout(10_000)
+  await ui.setViewport({ width: 1440, height: 1040 })
+  await ui.setCookie({ name: 'rescue-local-access', value: jwt, url: origin, httpOnly: true, sameSite: 'Strict' })
+  const shot = async (page, name) => { if (reportDir) await page.screenshot({ path: output(reportDir, name + '.png') }) }
+  await ui.goto(`${origin}/admin/materials`)
+  await ui.locator(aria('수정 및 이력')).click()
+  await ui.waitForSelector('[aria-label="참고자료 상세"] .document-actions')
+  await shot(ui, 'reference-management')
+  await ui.goto(`${origin}/admin/equipment/${created.id}`)
+  await ui.locator(aria('사용방법')).click()
+  await ui.locator(aria('각주 삽입·편집')).click()
+  await ui.waitForSelector('.content-editable sup[data-footnote="2"]')
+  await ui.locator(aria('공통 참고자료 검색')).fill('공통')
+  await ui.waitForSelector(`select option[value="${reference.id}"]`)
+  await shot(ui, 'footnote-editor')
+
+  const cooldown = () => env.DB.prepare("UPDATE pdf_generation_jobs SET started_at=started_at-22000 WHERE state<>'running'").run()
+  let release
+  let entered
+  const printerEntered = new Promise((resolve) => { entered = resolve })
+  const blocked = new Promise((resolve) => { release = resolve })
+  print.control(async () => { entered(); await blocked })
+  const first = change(base + '/pdf', 200, expected)
+  // Poll the persisted job so a Worker error is reported without waiting for the print hook.
+  await Promise.race([printerEntered, first.then(() => { throw new Error('Print job ended before Chromium started') })])
+  try {
+    const running = await change(base + '/pdf', 200, expected)
+    assert.equal(running.state, 'running')
+    await ui.goto(`${origin}/admin/equipment/${created.id}`)
+    await ui.waitForFunction(() => document.querySelector('.publishing-panel')?.textContent.includes('생성하고 검증하는 중'))
+    await ui.$eval('.publishing-panel', (node) => node.scrollIntoView({ block: 'center' }))
+    await shot(ui, 'generation')
+  } finally { release() }
+  const review = await first
+  print.control(undefined)
+  assert.equal(review.state, 'ready')
+  assert.equal(review.files.length, 2)
+  const combined = review.files.find((file) => file.combined)
+  for (const file of review.files) {
+    const bytes = new Uint8Array(await (await api(base + '/files/' + file.id)).arrayBuffer())
+    const db = await env.DB.prepare('SELECT page_count, job_id FROM pdf_generated_files WHERE asset_id=?').bind(file.id).first()
+    assert.equal(db.job_id, review.id)
+    assert.equal(db.page_count, file.pages)
+    await inspectOutput(bytes, file.combined ? 'combined' : 'individual', temporary, created.slug, Boolean(file.combined))
+    await api(`/api/files/${file.id}`, 404, { auth: false, headers: { Range: 'bytes=0-7' } })
+  }
+  assert.equal((await change(base + '/pdf', 200, expected)).id, review.id)
+  await get(base + '/preview?review=' + review.id)
+  await ui.waitForSelector('.publishing-review')
+  await ui.$eval('.publishing-panel', (node) => node.scrollIntoView({ block: 'center' }))
+  await shot(ui, 'publishing-review')
+  // A regenerated or missing attachment must invalidate even a same-version preview token.
+  await env.DB.prepare("UPDATE content_items SET generated_asset_id=NULL WHERE revision_id=? AND section='combined'").bind(expected.revisionId).run()
+  try {
+    await api(base + '/preview?review=' + review.id, 409)
+  } finally {
+    await env.DB.prepare("UPDATE content_items SET generated_asset_id=? WHERE revision_id=? AND section='combined'").bind(combined.id, expected.revisionId).run()
+  }
+  const submit = { ...expected, reviewId: review.id }
+  const competing = await Promise.all([200, 200].map(() => harness.fetch(base + '/publish', { method: 'POST',
+    headers: { Origin: origin, 'X-Rescue-CSRF': '1', 'Content-Type': 'application/json', 'Cf-Access-Jwt-Assertion': jwt }, body: JSON.stringify(submit) })))
+  assert.deepEqual(competing.map(({ status }) => status).sort(), [200, 409])
+  const publicDetail = '/api/equipment/' + created.slug
+  assert.equal((await get(publicDetail)).combinedId, combined.id)
+  const publicPartial = await api(`/api/files/${original}`, 206, { headers: { Range: 'bytes=-11' }, auth: false })
+  assert.deepEqual(Buffer.from(await publicPartial.arrayBuffer()), pdf.subarray(-11))
+  assert.deepEqual(Buffer.from(await (await api(`/api/files/${original}`)).arrayBuffer()), pdf)
+
+  async function viewer(page, mobile) {
+    await page.goto(`${origin}/equipment/${created.slug}`)
+    await page.waitForSelector('.equipment-article')
+    if (!mobile) await shot(page, 'published-detail')
+    await page.locator(aria('전체 장비정보 PDF 열람')).click()
+    await page.waitForSelector('.pdf-sheet:not([hidden]) canvas')
+    await page.locator(aria('다음 페이지')).click()
+    await page.waitForSelector('canvas[aria-label="2쪽 PDF"]')
+    await page.locator(aria('이전 페이지')).click()
+    await page.locator(aria('페이지 번호')).fill('3')
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('canvas[aria-label="3쪽 PDF"]')
+    const width = await page.$eval('canvas', (element) => element.getBoundingClientRect().width)
+    await page.locator(aria('확대')).click()
+    await page.waitForFunction((original) => document.querySelector('canvas')?.getBoundingClientRect().width > original, {}, width)
+    await page.locator(aria('축소')).click()
+    await page.locator(aria('화면 너비 맞춤')).click()
+    await page.locator(aria('PDF 텍스트 검색')).fill('한글 문서 출력 검증')
+    await page.locator(aria('텍스트 찾기')).click()
+    await page.waitForFunction(() => document.querySelector('.pdf-feedback')?.textContent.includes('일치 페이지'))
+    await page.locator(aria('전체화면')).click()
+    await page.waitForFunction(() => document.fullscreenElement || document.querySelector('.pdf-expanded'))
+    await page.evaluate(async () => { if (document.fullscreenElement) await document.exitFullscreen(); else document.querySelector('.pdf-expanded')?.classList.remove('pdf-expanded') })
+    assert.match(await page.$eval('.pdf-toolbar a[download]', (anchor) => anchor.href), /download&filename=/)
+    await shot(page, mobile ? 'viewer-mobile' : 'viewer-desktop')
+    if (!mobile) {
+      await page.evaluate(() => {
+        const observer = new MutationObserver(() => {
+          const frame = document.querySelector('.pdf-print-frame')
+          if (frame?.contentWindow) frame.contentWindow.print = () => { document.body.dataset.pdfPrinted = String(frame.contentDocument.images.length) }
+        })
+        observer.observe(document.body, { childList: true })
+      })
+      await page.locator(aria('인쇄')).click()
+      await page.waitForFunction(() => Number(document.body.dataset.pdfPrinted) > 1)
+    }
+    await page.locator(aria('PDF 미리보기 닫기')).click()
+    await page.waitForSelector('.pdf-dialog', { hidden: true })
+    await page.$eval('.footnote-button', (button) => button.scrollIntoView({ block: 'center' }))
+    const state = await page.$eval('.footnote-button', (button) => {
+      const rect = button.getBoundingClientRect()
+      return { rect: rect.toJSON(), open: button.closest('details').open,
+        visible: document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.outerHTML.slice(0, 150) }
+    })
+    assert.ok(state.rect.width && state.rect.height && state.visible?.includes('footnote-button'), JSON.stringify(state))
+    const x = state.rect.x + state.rect.width / 2
+    const y = state.rect.y + state.rect.height / 2
+    if (mobile) await page.touchscreen.tap(x, y)
+    else await page.mouse.click(x, y)
+    await page.waitForSelector('.pdf-reference .pdf-sheet:not([hidden]) canvas')
+    if (mobile) assert.ok(await page.$eval('.pdf-reference', (element) => Math.abs(element.getBoundingClientRect().bottom - window.innerHeight) < 2))
+    await shot(page, mobile ? 'footnote-mobile' : 'footnote-desktop')
+    await page.locator(aria('PDF 미리보기 닫기')).click()
+    assert.equal(await page.evaluate(() => document.activeElement.classList.contains('footnote-button')), true)
+  }
+  await viewer(ui, false)
+  const mobile = await print.browser.newPage()
+  mobile.setDefaultTimeout(10_000)
+  await mobile.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
+  await mobile.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }])
+  await viewer(mobile, true)
+
+  const second = await change(root + '/equipment', 201, { ...basic, name: '공통 자료 연결 장비' })
+  const secondBase = `${root}/equipment/${second.id}`
+  const secondInitial = await latest(second.id)
+  const secondDraft = await change(secondBase, 200, { ...secondInitial, content: { ...content, coverId: null, videos: [], documents: [{ ...usage, document: documentFixture(null) }] } }, 'PUT')
+  const secondExpected = { ...secondDraft, publicationId: null }
+  await cooldown()
+  const secondReview = await change(secondBase + '/pdf', 200, secondExpected)
+  await change(secondBase + '/publish', 200, { ...secondExpected, reviewId: secondReview.id })
+  assert.equal((await get(refAdmin)).equipment.length, 2)
+  await assert.rejects(env.DB.prepare('DELETE FROM reference_publications WHERE reference_id=?').bind(reference.id).run(), /reference is used by published equipment/)
+
+  const replacementPdf = await PDFDocument.create()
+  replacementPdf.addPage([842, 595]).drawText('Replacement reference fixture', { x: 80, y: 400 })
+  const replacement = await replacementPdf.save()
+  const updated = await replaceReference(reference.id, '교체한 참고자료', replacement, reference.versionId)
+  assert.deepEqual(Buffer.from(await (await api(refPublic + '/pdf')).arrayBuffer()), pdf)
+  await change(refAdmin + '/approve', 200, { versionId: updated.versionId, publishedId: reference.versionId })
+  assert.deepEqual(Buffer.from(await (await api(refPublic + '/pdf')).arrayBuffer()), Buffer.from(replacement))
+  assert.equal((await get(refAdmin)).versions.length, 2)
+  assert.equal((await get(publicDetail)).documents.find((entry) => entry.section === 'usage').footnotes[0].referenceId, reference.id)
+
+  const sealed = await latest(created.id)
+  const reopened = await change(base, 200, { ...sealed, name: 'PDF 검증용 장비 수정본' }, 'PUT')
+  const revision = { ...reopened, publicationId: sealed.publicationId }
+  assert.notEqual(revision.revisionId, sealed.revisionId)
+  await cooldown()
+  print.control(() => { throw Object.assign(new Error('fixture print failure'), { fixtureFailure: true }) })
+  await change(base + '/pdf', 422, revision)
+  assert.equal((await get(publicDetail)).combinedId, combined.id)
+  print.control(undefined)
+  await cooldown()
+  const retry = await change(base + '/pdf', 200, revision)
+  assert.equal(retry.state, 'ready')
+  const working = await latest(created.id)
+  const reversed = structuredClone(working.content)
+  const web = reversed.documents.find((item) => item.mode === 'web')
+  web.document.content.reverse()
+  reversed.footnoteEdits = true
+  const edited = await change(base, 200, { ...working, content: reversed }, 'PUT')
+  await change(base + '/publish', 409, { ...revision, reviewId: retry.id })
+  await api(base + '/preview?review=' + retry.id, 409)
+  const preview = await get(base + '/preview')
+  assert.equal(preview.documents.find((item) => item.document).footnotes.length, 2)
+  await ui.goto(`${origin}/admin/equipment/${created.id}/preview`)
+  assert.equal(await (await ui.waitForSelector('.footnote-button')).evaluate((button) => button.parentElement.parentElement.textContent), '공통 참고자료 예시[1]')
+  await cooldown()
+  let resume
+  let notify
+  const waitToPrint = new Promise((resolve) => { notify = resolve })
+  const waitToResume = new Promise((resolve) => { resume = resolve })
+  print.control(async () => { notify(); await waitToResume })
+  const staleJob = change(base + '/pdf', 422, { ...edited, publicationId: sealed.publicationId })
+  await Promise.race([waitToPrint, staleJob.then(() => { throw new Error('Stale test ended before Chromium started') })])
+  const current = await latest(created.id)
+  try { await change(base, 200, { ...current, name: '검토 이후 수정' }, 'PUT') } finally { resume() }
+  await staleJob
+  print.control(undefined)
+  assert.equal((await get(publicDetail)).combinedId, combined.id)
+  await cooldown()
+  const final = await latest(created.id)
+  const finalReview = await change(base + '/pdf', 200, { ...final, publicationId: sealed.publicationId })
+  await ui.goto(`${origin}/admin/equipment/${created.id}`)
+  await ui.waitForSelector('.publishing-review')
+  assert.equal(await ui.$eval('.publishing-review > button', (button) => button.disabled), true)
+  await ui.bringToFront()
+  await ui.$eval('.publishing-confirm input', (checkbox) => checkbox.focus())
+  await ui.keyboard.press('Space')
+  await ui.waitForFunction(() => !document.querySelector('.publishing-review > button').disabled)
+  await ui.locator(aria('검토한 수정본 게시')).click()
+  await ui.waitForFunction(() => document.querySelector('.publishing-panel')?.textContent.includes('게시했습니다.'))
+  assert.equal((await get(publicDetail)).combinedId, finalReview.files.find((file) => file.combined).id)
+  assert.equal((await get(publicDetail)).slug, created.slug)
+  assert.equal((await get(publicDetail)).name, '검토 이후 수정')
+  await api(`/api/files/${combined.id}`, 404, { auth: false })
+  await change(base + '/unpublish', 200, await latest(created.id))
+  await api(publicDetail, 404, { auth: false })
+  await api(`/api/files/${original}`, 404, { auth: false, headers: { Range: 'bytes=0-1' } })
+})

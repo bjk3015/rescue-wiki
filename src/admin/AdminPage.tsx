@@ -148,8 +148,8 @@ function EditEquipment({ id, expired, renew }: { id: string; expired: boolean; r
     : <Notice error={item?.error ?? categories?.error} />
 }
 
-function Preview({ id, published }: { id: string; published: boolean }) {
-  const result = useAdminData<EquipmentDetail>(equipmentApi(id) + '/preview' + (published ? '?version=published' : ''))
+function Preview({ id, published, review }: { id: string; published: boolean; review: string | null }) {
+  const result = useAdminData<EquipmentDetail>(equipmentApi(id) + '/preview' + (published ? '?version=published' : review ? `?review=${encodeURIComponent(review)}` : ''))
   return <div className="admin-stack">
     <header className="card admin-panel admin-title"><strong>{published ? '현재 공개본' : '작업용 데이터'} · 관리자 미리보기</strong>
       <a className="button button-quiet" href={editUrl(id)}>장비 수정으로 돌아가기</a>
@@ -195,7 +195,7 @@ export function AdminPage({ url }: { url: URL }) {
   else if (path === '/admin/equipment') content = <EquipmentList url={url} />
   else if (path === '/admin/equipment/new') content = <NewEquipment />
   else if (path === '/admin/materials') content = <MaterialsPage />
-  else if (itemRoute) content = itemRoute[2] ? <Preview id={itemRoute[1]} published={url.searchParams.get('version') === 'published'} />
+  else if (itemRoute) content = itemRoute[2] ? <Preview id={itemRoute[1]} published={url.searchParams.get('version') === 'published'} review={url.searchParams.get('review')} />
     : <EditEquipment id={itemRoute[1]} expired={expired} renew={renew} />
   else content = <section className="card admin-panel"><h1>{active?.[0] ?? '페이지를 찾을 수 없습니다'}</h1>
     {active && <p className="muted">준비 중입니다.</p>}</section>

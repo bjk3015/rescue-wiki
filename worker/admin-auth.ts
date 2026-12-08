@@ -19,7 +19,7 @@ const certificates = new Map<string, { keys: SigningKey[]; expires: number }>()
 const accessKey: KeyResolver = async (issuer, kid) => {
   const cached = certificates.get(issuer)
   if (cached && cached.expires > Date.now()) return cached.keys.find((key) => key.kid === kid)
-  const response = await fetch(issuer + '/cdn-cgi/access/certs', { redirect: 'error' })
+  const response = await fetch(issuer + '/cdn-cgi/access/certs', { redirect: 'manual' })
   if (!response.ok) throw new Error('Access signing keys unavailable')
   const { keys } = await response.json<{ keys: SigningKey[] }>()
   certificates.set(issuer, { keys, expires: Date.now() + 60_000 })

@@ -1,0 +1,124 @@
+import { contentLabels, integerIn, safeAlign, safeColor, safeLink, type ContentNode } from '../shared/content-document'
+import { equipmentAddress, equipmentQrSvg } from '../shared/equipment-qr'
+import type { AdminEquipment } from '../shared/admin-equipment'
+
+export const escapeHtml = (value: string | number | null) => String(value ?? '').replace(/[&<>"']/g,
+  char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
+
+// The Hammer, Eye and KeyRound paths match the Lucide icons in SiteHeader.
+const logoIcons = [
+  '<path d="m15 12-9.373 9.373a1 1 0 0 1-3.001-3L12 9m6 6 4-4m-.5.5-1.914-1.914A2 2 0 0 1 19 8.172v-.344a2 2 0 0 0-.586-1.414l-1.657-1.657A6 6 0 0 0 12.516 3H9l1.243 1.243A6 6 0 0 1 12 8.485V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5"/>',
+  '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+  '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5"/>',
+].map((icon) => `<svg viewBox="0 0 24 24" width="8" height="8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>`).join('')
+
+export const printCss = `
+  @page { size: A4 portrait; }
+  * { box-sizing: border-box; }
+  html { font: 11pt/1.55 Pretendard, sans-serif; color: #152624; overflow-wrap: anywhere; }
+  body { margin: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  header { border-bottom: 2px solid #008275; padding: 0 0 5mm; margin-bottom: 7mm; break-inside: avoid; }
+  .brand { display: flex; align-items: center; gap: 3mm; color: #006e64; font-size: 10pt; }
+  .logo { display: inline-grid; place-items: center; width: 11mm; height: 11mm; color: white; font-weight: 750; background: #008275; border: 1px solid white; outline: 1px solid #008275; }
+  .logo > span { display: flex; gap: .25mm; }
+  h1 { font-size: 22pt; margin: 4mm 0 1mm; } h2 { font-size: 16pt; color: #006e64; }
+  h3 { font-size: 13pt; } h2, h3, h4, h5, h6 { break-after: avoid; }
+  p, li { orphans: 3; widows: 3; } p { margin: 0 0 2.5mm; white-space: pre-wrap; }
+  a { color: #006e64; text-decoration: underline; } small { color: #3b5450; }
+  figure { margin: 4mm 0; break-inside: avoid; } figure img { display: block; max-width: 100%; max-height: 170mm; object-fit: contain; }
+  .cover img { max-height: 95mm; } figcaption { color: #3b5450; font-size: 9pt; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; break-inside: auto; margin: 3mm 0; }
+  thead { display: table-header-group; } tr { break-inside: avoid; }
+  th, td { border: 1px solid #aebeba; padding: 2mm; vertical-align: top; }
+  th { background: #edf5f3; text-align: left; } td p:last-child, th p:last-child { margin-bottom: 0; }
+  pre { white-space: pre-wrap; } blockquote { margin-inline: 0; padding-left: 4mm; border-left: 2px solid #008275; }
+  .metadata { margin-bottom: 3mm; color: #324f4a; } .test { color: #745218; }
+  .source { break-inside: avoid; } .source a { font-size: 9pt; }
+`
+export function base64(bytes: Uint8Array) {
+  let binary = ''
+  for (let index = 0; index < bytes.length; index += 16_384) binary += String.fromCharCode(...bytes.subarray(index, index + 16_384))
+  return btoa(binary)
+}
+
+export function printContext(item: AdminEquipment, service: string | undefined, font: string) {
+  const address = equipmentAddress(service, item.slug)
+  const qr = encodeURIComponent(equipmentQrSvg(address.url))
+  const saved = new Date(item.updatedAt.replace(' ', 'T') + (/[zZ]|[+-]\d{2}:?\d{2}$/.test(item.updatedAt) ? '' : 'Z'))
+  const date = Number.isNaN(saved.getTime()) ? item.updatedAt.slice(0, 10) : saved.toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
+  const footer = `<div style="box-sizing:border-box;width:100%; padding:0 15mm; display:flex;align-items:center;gap:3mm;font:8px sans-serif;color:#324f4a">
+    <img width="64" height="64" src="data:image/svg+xml,${qr}"><div>${escapeHtml(date)}${address.test ? ' · TEST URL' : ''}<br>${escapeHtml(address.url)}</div>
+    </div>`
+  const template = (label: string, body: string) => `<!doctype html><html lang="ko"><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
+    <title>${escapeHtml(`${item.name} · ${label}`)}</title>
+    <style>@font-face{font-family:Pretendard;src:url(data:font/woff2;base64,${font}) format('woff2');font-weight:45 920}${printCss}</style>
+    <body><header><div class="brand"><span class="logo"><span aria-hidden="true">${logoIcons}</span>TOOL</span> 소방 구조장비 정보 통합관리 시스템</div>
+    <h1>${escapeHtml(item.name)}</h1><p>${escapeHtml([item.manufacturer, item.model].filter(Boolean).join(' · '))}</p>
+    <p class="metadata">${escapeHtml(label)} · 수정일 ${escapeHtml(date)}</p>
+    ${address.test ? '<p class="test">검증용 QR 주소</p>' : ''}</header>${body}</body></html>`
+  return { ...address, template, footer }
+}
+
+interface PrintReference { title: string; url: string }
+const blockTags: Record<string, string> = {
+  paragraph: 'p', bulletList: 'ul', orderedList: 'ol', listItem: 'li', blockquote: 'blockquote', codeBlock: 'pre',
+  table: 'table', tableRow: 'tr', tableCell: 'td', tableHeader: 'th',
+}
+const markTags: Record<string, string> = { bold: 'strong', italic: 'em', underline: 'u', strike: 's', code: 'code' }
+
+export function printImage(source: string, caption: string, cover = false) {
+  return `<figure${cover ? ' class="cover"' : ''}><img src="${escapeHtml(source)}" alt="${escapeHtml(caption)}">
+    ${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ''}</figure>`
+}
+
+export function printDocument(document: ContentNode, images: Map<string, string>, references: Map<string, PrintReference>) {
+  const footnotes: PrintReference[] = []
+  function render(node: ContentNode): string {
+    const attrs = node.attrs ?? {}
+    if (node.type === 'text') return (node.marks ?? []).reduce((text, mark) => {
+      const href = safeLink(mark.attrs?.href)
+      const color = mark.attrs?.color
+      if (mark.type === 'link' && href) return `<a href="${escapeHtml(href)}">${text}</a>`
+      if (mark.type === 'textStyle' && safeColor(color)) return `<span style="color:${color}">${text}</span>`
+      if (mark.type === 'highlight') return `<mark style="background:${safeColor(color) ? color : '#ffe58f'}">${text}</mark>`
+      const tag = markTags[mark.type]
+      return tag ? `<${tag}>${text}</${tag}>` : text
+    }, escapeHtml(node.text ?? ''))
+    if (node.type === 'image') {
+      const source = images.get(String(attrs.assetId))
+      if (!source) throw new Error('본문에 연결된 사진을 확인하세요.')
+      return printImage(source, String(attrs.alt ?? ''))
+    }
+    if (node.type === 'footnote') {
+      const entry = references.get(String(attrs.anchorId ?? attrs.anchor_id))
+      if (!entry) throw new Error('본문 각주의 공개 참고자료를 확인하세요.')
+      return `<sup><a href="${escapeHtml(entry.url)}">[${footnotes.push(entry)}]</a></sup>`
+    }
+    if (node.type === 'hardBreak') return '<br>'
+    if (node.type === 'horizontalRule') return '<hr>'
+    const body = node.content?.map(render).join('') ?? ''
+    if (node.type === 'doc') return body
+    const tag = node.type === 'heading' && integerIn(attrs.level, 1, 6) ? `h${Math.max(3, attrs.level)}` : blockTags[node.type]
+    const style = [safeAlign(attrs.textAlign ?? attrs.align) ? `text-align:${attrs.textAlign ?? attrs.align}` : '',
+      integerIn(attrs.indent, 1, 6) ? `padding-inline-start:${attrs.indent * 1.25}em` : ''].filter(Boolean).join(';')
+    const spans = ['rowspan', 'colspan'].map((key) => integerIn(attrs[key], 1, 20) ? ` ${key}="${attrs[key]}"` : '').join('')
+    if (node.type === 'table') {
+      const first = node.content?.[0]
+      if (first?.content?.every((cell) => cell.type === 'tableHeader'))
+        return `<table><thead>${render(first)}</thead><tbody>${node.content?.slice(1).map(render).join('')}</tbody></table>`
+      return `<table><tbody>${body}</tbody></table>`
+    }
+    const start = integerIn(attrs.start, 1, 9999) ? ` start="${attrs.start}"` : ''
+    const listType = typeof attrs.type === 'string' && /^[1aAiI]$/.test(attrs.type) ? ` type="${attrs.type}"` : ''
+    return tag ? `<${tag}${style ? ` style="${style}"` : ''}${spans}${start}${listType}>${body}</${tag}>` : body
+  }
+  const body = render(document)
+  return body + (footnotes.length ? `<h3>각주</h3><ol>${footnotes.map((entry) => `<li class="source">${linkedSource(entry)}</li>`).join('')}</ol>` : '')
+}
+
+export function linkedSource(entry: PrintReference) {
+  return `<strong>${escapeHtml(entry.title)}</strong><br><a href="${escapeHtml(entry.url)}">${escapeHtml(entry.url)}</a>`
+}
+
+export const sectionOrder = Object.keys(contentLabels)

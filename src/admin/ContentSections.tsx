@@ -1,3 +1,5 @@
+import { PdfActions, PdfDialog, type PdfResource } from '../pdf/PdfDialog'
+import { pdfName } from '../../shared/pdf'
 import { lazy, Suspense, useState } from 'react'
 import type { AdminDetail, AdminEquipment } from '../../shared/admin-equipment'
 import {
@@ -123,6 +125,7 @@ type Upload = (kind: UploadKind, file: File) => Promise<string>
 function DocumentRow({ id, row, update, upload, disabled }: {
   id: string; row: EditableDocument; update: (patch: Partial<EditableDocument>) => void; upload: Upload; disabled: boolean
 }) {
+  const [pdf, setPdf] = useState<PdfResource>()
   const [target, setTarget] = useState<EditableDocument['mode']>()
   const mode = target ?? row.mode
   const related = row.section === 'related'
@@ -132,7 +135,7 @@ function DocumentRow({ id, row, update, upload, disabled }: {
     if (next === 'upload') setTarget('upload')
     else {
       setTarget(undefined)
-      update({ mode: 'web', fileId: null, document: emptyDocument, schemaVersion: 1 })
+      update({ mode: 'web', fileId: null, document: emptyDocument, schemaVersion: 1, footnotes: [] })
     }
   }
   return <>
@@ -141,15 +144,14 @@ function DocumentRow({ id, row, update, upload, disabled }: {
       <option value="web">웹 문서 작성</option><option value="upload">PDF 직접 업로드</option>
     </select></label>}
     {mode === 'web' ? <Suspense fallback={<p role="status">문서 편집기를 불러오는 중…</p>}><DocumentEditor id={id} value={row.document} disabled={disabled || row.schemaVersion !== 1}
-      upload={upload} onChange={(document) => update({ document })} /></Suspense> : <>
+      upload={upload} footnotes={row.footnotes ?? []} onChange={(document, footnotes) => update({ document, footnotes })} /></Suspense> : <>
       {target && <p className="muted">PDF를 업로드하면 제작 방식이 변경됩니다.</p>}
-      {row.fileId && <div className="content-controls">
-        <a href={assetUrl(id, row.fileId)} target="_blank" rel="noreferrer">PDF 미리보기</a>
-        <a href={assetUrl(id, row.fileId) + '?download'} download>PDF 다운로드</a>
-      </div>}
+      {row.fileId && <PdfActions label="PDF 미리보기" resource={{ source: assetUrl(id, row.fileId), title: row.title, name: pdfName(row.title) }}
+        open={() => setPdf({ source: assetUrl(id, row.fileId!), title: row.title, name: pdfName(row.title) })} />}
+      {pdf && <PdfDialog resource={pdf} close={() => setPdf(undefined)} />}
       <FileInput kind="uploaded_pdf" disabled={disabled} onUpload={async (file) => {
         const fileId = await upload('uploaded_pdf', file)
-        update({ mode: 'upload', fileId, document: null, schemaVersion: null })
+        update({ mode: 'upload', fileId, document: null, schemaVersion: null, footnotes: [] })
         setTarget(undefined)
       }} />
     </>}

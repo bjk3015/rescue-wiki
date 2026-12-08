@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from 'react'
-import { integerIn, safeAlign, safeColor, safeLink } from '../../shared/content-document'
+import { integerIn, safeAlign, safeColor, safeLink, orderedFootnotes, type ContentNode } from '../../shared/content-document'
+import type { DocumentItem } from '../../shared/public-equipment'
 import { filePath } from '../../shared/public-equipment'
 
 interface DocNode {
@@ -10,7 +11,7 @@ interface DocNode {
   marks?: { type?: unknown; attrs?: Record<string, unknown> }[]
 }
 
-function renderNode(value: unknown, imageIds: Set<string>, assetPath: typeof filePath, depth = 0): ReactNode {
+function renderNode(value: unknown, imageIds: Set<string>, assetPath: typeof filePath, notes: Map<string, ReactNode>, depth = 0): ReactNode {
   if (!value || typeof value !== 'object' || depth > 32) return null
   const node = value as DocNode
   if (node.type === 'text' && typeof node.text === 'string') {
@@ -32,7 +33,7 @@ function renderNode(value: unknown, imageIds: Set<string>, assetPath: typeof fil
     }, node.text)
   }
   const children = Array.isArray(node.content) ? node.content.map((child, index) =>
-    <Fragment key={index}>{renderNode(child, imageIds, assetPath, depth + 1)}</Fragment>) : null
+    <Fragment key={index}>{renderNode(child, imageIds, assetPath, notes, depth + 1)}</Fragment>) : null
   const { textAlign, indent, colspan, rowspan } = node.attrs ?? {}
   const style = { textAlign: safeAlign(textAlign) ? textAlign : undefined,
     paddingInlineStart: integerIn(indent, 1, 6) ? `${indent * 1.25}em` : undefined }
@@ -40,6 +41,7 @@ function renderNode(value: unknown, imageIds: Set<string>, assetPath: typeof fil
     rowSpan: integerIn(rowspan, 1, 20) ? rowspan : undefined }
   switch (node.type) {
     case 'doc': return children
+    case 'footnote': return notes.get(String(node.attrs?.anchorId ?? node.attrs?.anchor_id))
     case 'paragraph': return <p style={style}>{children}</p>
     case 'heading': return node.attrs?.level === 1 ? <h4 style={style}>{children}</h4> : node.attrs?.level === 2 ? <h5 style={style}>{children}</h5> : <h6 style={style}>{children}</h6>
     case 'bulletList': return <ul>{children}</ul>
@@ -63,9 +65,17 @@ function renderNode(value: unknown, imageIds: Set<string>, assetPath: typeof fil
   }
 }
 
-export function SafeDocument({ document, imageIds, assetPath = filePath }: { document: string; imageIds: string[]; assetPath?: typeof filePath }) {
+export function SafeDocument({ document, imageIds, assetPath = filePath, footnotes = [], openReference }: {
+  document: string; imageIds: string[]; assetPath?: typeof filePath; footnotes?: DocumentItem['footnotes'];
+  openReference?: (id: string, title: string) => void;
+}) {
   try {
-    return <div className="safe-document">{renderNode(JSON.parse(document), new Set(imageIds), assetPath)}</div>
+    const root: ContentNode = JSON.parse(document)
+    const numbers = new Map(orderedFootnotes(root).map((anchor, index) => [anchor, index + 1]))
+    const notes = new Map(footnotes.map(({ anchor, title, referenceId }) => [anchor, <sup>
+      <button type="button" className="footnote-button" aria-label={`각주 ${numbers.get(anchor)} ${title}`}
+        onClick={() => openReference?.(referenceId, title)}>[{numbers.get(anchor)}]</button></sup>]))
+    return <div className="safe-document">{renderNode(root, new Set(imageIds), assetPath, notes)}</div>
   } catch {
     return <p className="muted">문서를 표시할 수 없습니다.</p>
   }

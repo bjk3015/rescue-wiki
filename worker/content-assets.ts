@@ -1,6 +1,6 @@
 import { decode as decodeJpeg } from 'jpeg-js'
 import { decode as decodePng } from 'fast-png'
-import { PDFDocument, ParseSpeeds } from 'pdf-lib'
+import { checkedPdf, maxUploadPdfBytes } from './pdf-validation'
 import { problem, equipmentDetail } from './admin-data'
 import { json } from './public-equipment'
 import type { UploadKind } from '../shared/content-document'
@@ -10,10 +10,10 @@ const maxPixels = 8_000_000
 const formats = {
   'image/jpeg': { suffix: /\.jpe?g$/i, ext: 'jpg', limit: 10 * 1024 ** 2 },
   'image/png': { suffix: /\.png$/i, ext: 'png', limit: 10 * 1024 ** 2 },
-  'application/pdf': { suffix: /\.pdf$/i, ext: 'pdf', limit: 25 * 1024 ** 2 },
+  'application/pdf': { suffix: /\.pdf$/i, ext: 'pdf', limit: maxUploadPdfBytes },
 }
 
-async function readBytes(request: Request, limit: number) {
+export async function readBytes(request: Request, limit: number) {
   // Let requests just over the limit finish sending so the client can read the 413.
   // Discard overflow bytes and stop reading if the sender continues past the grace range.
   const stopAt = limit + 64 * 1024
@@ -93,11 +93,8 @@ async function verify(bytes: Uint8Array<ArrayBuffer>, mime: keyof typeof formats
       const image = decodeJpeg(bytes, { useTArray: true, tolerantDecoding: false, maxResolutionInMP: maxPixels / 1_000_000, maxMemoryUsageInMB: 60 })
       return image.width > 0 && image.height > 0 && image.width * image.height <= maxPixels
     }
-    const decoder = new TextDecoder()
-    if (!/^%PDF-[12]\.\d/.test(decoder.decode(bytes.subarray(0, 10)))
-      || !/%%EOF\s*$/.test(decoder.decode(bytes.subarray(-1024)))) return false
-    const doc = await PDFDocument.load(bytes, { throwOnInvalidObject: true, parseSpeed: ParseSpeeds.Fast, updateMetadata: false })
-    return doc.getPageCount() > 0
+    await checkedPdf(bytes)
+    return true
   } catch {
     return false
   }
@@ -127,7 +124,7 @@ export async function uploadAsset(db: D1DatabaseSession, bucket: R2Bucket, reque
   const format = formats[mime]
   const bytes = await readBytes(request, format.limit)
   if (!bytes) return problem(413, '파일 크기 제한을 초과했습니다. 사진은 10 MiB, PDF는 25 MiB까지 등록할 수 있습니다.')
-  if (!await verify(bytes, mime)) return problem(422, '파일 내용을 읽을 수 없거나 지원하는 이미지 해상도를 초과했습니다.')
+  if (!await verify(bytes, mime)) return problem(422, '파일 내용을 읽을 수 없거나 페이지·해상도 한도를 초과했습니다. 능동 동작과 첨부 파일이 있는 PDF는 등록할 수 없습니다.')
   const asset = crypto.randomUUID()
   const key = `equipment/${id}/${paths[kind]}/${asset}.${format.ext}`
   const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('')

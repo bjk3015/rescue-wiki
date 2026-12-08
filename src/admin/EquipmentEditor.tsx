@@ -1,3 +1,4 @@
+import { PublishingPanel } from './PublishingPanel'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { AdminCategory, AdminDetail, BasicEquipment } from '../../shared/admin-equipment'
 import { EquipmentPhoto } from '../public/EquipmentResults'
@@ -81,7 +82,7 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
 
   function changeContent(patch: Partial<EditableContent>) {
     setDirtyOnce(true)
-    setContent((previous) => previous && { ...previous, ...patch })
+    setContent((previous) => previous && { ...previous, ...patch, footnoteEdits: true })
   }
 
   useEffect(() => {
@@ -240,11 +241,9 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
     </form>
     {item && content && <div inert={uploading}><ContentSections id={item.id} active={active} content={content}
       change={changeContent} upload={upload} disabled={editingDisabled} /></div>}
-    {item && <section className="card admin-panel">
-      <h2>게시 상태</h2>
-      <p className="muted">{item.publishable && !dirtyOnce ? 'PDF 생성 및 검토 기능이 연결되면 게시할 수 있습니다.'
-        : '게시하려면 승인된 통합 PDF와 연결 자료가 필요합니다.'}</p>
-      <button type="button" className="button button-primary" disabled>게시</button>
-    </section>}
+    {item && <PublishingPanel key={`${revision.revisionId}:${revision.editVersion}:${dirty}`} id={item.id} slug={item.slug}
+      revisionId={revision.revisionId} editVersion={revision.editVersion} publicationId={item.publicationId}
+      disabled={dirty || saving || uploading || Boolean(expired) || Boolean(error)} draft={Boolean(hasDraft)}
+      name={fields.name} model={fields.model || null} />}
   </div>
 }

@@ -1,3 +1,5 @@
+import type { EditableContent } from './content-document'
+
 export interface BasicEquipment {
   name: string
   manufacturer: string | null
@@ -23,6 +25,7 @@ export interface AdminEquipment extends Omit<BasicEquipment, 'aliases'> {
 }
 
 export interface AdminDetail extends AdminEquipment {
+  content: EditableContent
   aliases: string[]
   publishable: boolean
   publishedName: string | null

@@ -1,0 +1,52 @@
+import { useEffect, useState } from 'react'
+import type { UploadKind } from '../../shared/content-document'
+
+export function FileInput({ kind, onUpload, disabled = false }: {
+  kind: UploadKind; onUpload: (file: File) => Promise<void>; disabled?: boolean
+}) {
+  const [file, setFile] = useState<File>()
+  const [preview, setPreview] = useState('')
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const pdf = kind === 'uploaded_pdf'
+  useEffect(() => {
+    if (!file || pdf || !['image/png', 'image/jpeg'].includes(file.type)) return
+    const url = URL.createObjectURL(file)
+    setPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file, pdf])
+  async function upload() {
+    if (!file) return
+    const maxMiB = pdf ? 25 : 10
+    if (file.size > maxMiB * 1024 ** 2) {
+      setMessage(`파일은 ${maxMiB} MiB까지 등록할 수 있습니다.`)
+      return
+    }
+    setBusy(true)
+    setMessage('')
+    try {
+      await onUpload(file)
+      setFile(undefined)
+      setPreview('')
+      setMessage('업로드 완료')
+    } catch (error) {
+      setMessage((error as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const label = pdf ? 'PDF 파일' : kind === 'cover' ? '대표사진 파일' : '본문 사진 파일'
+  return <div className="content-file-input">
+    <label>{label}<input type="file" accept={pdf ? '.pdf,application/pdf' : '.jpg,.jpeg,.png,image/jpeg,image/png'}
+      disabled={disabled || busy} onChange={(event) => {
+        setFile(event.target.files?.[0]); setPreview(''); setMessage(''); event.target.value = ''
+      }} /></label>
+    {file && <><p className="muted">{file.name}</p>
+      {preview && <img src={preview} alt="업로드 전 미리보기" />}
+      <button className="button button-quiet" type="button" disabled={disabled || busy} onClick={() => void upload()}>
+        {busy ? '업로드 중…' : '파일 업로드'}
+      </button>
+    </>}
+    {message && <p role="status">{message}</p>}
+  </div>
+}

@@ -202,6 +202,13 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   await ui.waitForSelector('.publishing-review')
   await ui.$eval('.publishing-panel', (node) => node.scrollIntoView({ block: 'center' }))
   await shot(ui, 'publishing-review')
+  // A regenerated or missing attachment must invalidate even a same-version preview token.
+  await env.DB.prepare("UPDATE content_items SET generated_asset_id=NULL WHERE revision_id=? AND section='combined'").bind(expected.revisionId).run()
+  try {
+    await api(base + '/preview?review=' + review.id, 409)
+  } finally {
+    await env.DB.prepare("UPDATE content_items SET generated_asset_id=? WHERE revision_id=? AND section='combined'").bind(combined.id, expected.revisionId).run()
+  }
   const submit = { ...expected, reviewId: review.id }
   const competing = await Promise.all([200, 200].map(() => harness.fetch(base + '/publish', { method: 'POST',
     headers: { Origin: origin, 'X-Rescue-CSRF': '1', 'Content-Type': 'application/json', 'Cf-Access-Jwt-Assertion': jwt }, body: JSON.stringify(submit) })))

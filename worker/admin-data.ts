@@ -270,6 +270,10 @@ export async function changeVisibility(db: D1DatabaseSession, id: string, action
   return problem(405, '지원하지 않는 요청 방식입니다.')
 }
 
+export const reviewFilesMatch = `NOT EXISTS (SELECT 1 FROM content_items c WHERE c.revision_id=r.id AND c.production_mode='web'
+  AND NOT EXISTS (SELECT 1 FROM pdf_generated_files f WHERE f.job_id=j.id AND f.content_id=c.id AND f.asset_id=c.generated_asset_id))
+  AND EXISTS (SELECT 1 FROM content_items c WHERE c.revision_id=r.id AND c.section='combined')`
+
 export async function preview(db: D1DatabaseSession, id: string, published: boolean, review: string | null) {
   const [base, specs, content, videos] = await db.batch([
     db.prepare(`${rows} SELECT m.slug, r.name, r.manufacturer, r.model, r.cover_asset_id AS coverId,
@@ -279,7 +283,7 @@ export async function preview(db: D1DatabaseSession, id: string, published: bool
       FROM managed m JOIN equipment_revisions r ON r.id = CASE WHEN ?2 THEN m.publicationId ELSE m.revisionId END
       JOIN paths p ON p.id = r.category_id WHERE m.id = ?1 AND (?3 IS NULL OR EXISTS (
         SELECT 1 FROM pdf_generation_jobs j WHERE j.id=?3 AND j.revision_id=r.id AND j.edit_version=r.edit_version
-        AND j.state='ready' AND j.publication_id IS m.publicationId AND j.reference_snapshot = (
+        AND j.state='ready' AND j.publication_id IS m.publicationId AND ${reviewFilesMatch} AND j.reference_snapshot = (
           SELECT json_group_array(json_array(reference_id,version_id)) FROM (
             SELECT reference_id,version_id FROM revision_pdf_references WHERE revision_id=r.id ORDER BY reference_id
           )

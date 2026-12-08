@@ -2,7 +2,7 @@ import { contentLabels, type ContentNode } from '../shared/content-document'
 import { pdfName, type PdfReview } from '../shared/pdf'
 import { referencePath } from '../shared/reference'
 import { youtubeUrl } from '../shared/public-equipment'
-import { equipmentDetail, matchesEdit, problem } from './admin-data'
+import { equipmentDetail, matchesEdit, problem, reviewFilesMatch } from './admin-data'
 import type { Env } from './admin'
 import { inspectDocument } from './content-document'
 import { checkedPdf } from './pdf-validation'
@@ -213,10 +213,6 @@ async function status(db: D1DatabaseSession, id: string, expected?: ExpectedEdit
   return json({ ...job, files })
 }
 
-const readyFilesGuard = `NOT EXISTS (SELECT 1 FROM content_items c WHERE c.revision_id=r.id AND c.production_mode='web'
-  AND NOT EXISTS (SELECT 1 FROM pdf_generated_files f WHERE f.job_id=j.id AND f.content_id=c.id AND f.asset_id=c.generated_asset_id))
-  AND EXISTS (SELECT 1 FROM content_items c WHERE c.revision_id=r.id AND c.section='combined')`
-
 export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
   return {
     status,
@@ -226,7 +222,7 @@ export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
       const reusable = await db.prepare(`SELECT j.id FROM pdf_generation_jobs j JOIN equipment_revisions r ON r.id=j.revision_id
         JOIN publishable_equipment_revisions p ON p.id=r.id
         WHERE r.id IN (${activeRevision}) AND j.edit_version=r.edit_version AND j.publication_id IS ?
-        AND j.state='ready' AND j.reference_snapshot=${referenceSnapshot} AND ${readyFilesGuard}
+        AND j.state='ready' AND j.reference_snapshot=${referenceSnapshot} AND ${reviewFilesMatch}
         ORDER BY j.started_at DESC LIMIT 1`).bind(item.revisionId, item.id, item.editVersion, item.publicationId, item.publicationId).first<string>('id')
       if (reusable) {
         const stored = await db.prepare(`SELECT ${assetColumns} FROM assets a WHERE a.id IN (${linkedInputs}
@@ -277,7 +273,7 @@ export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
         return problem(409, '통합 PDF를 생성하고 현재 수정본을 검토한 뒤 게시하세요.')
       const args = [expected.revisionId, id, expected.editVersion, expected.publicationId]
       const guard = `r.id IN (${activeRevision}) AND j.id=? AND j.state='ready' AND j.edit_version=r.edit_version
-        AND j.publication_id IS ? AND j.reference_snapshot=${referenceSnapshot} AND ${readyFilesGuard}
+        AND j.publication_id IS ? AND j.reference_snapshot=${referenceSnapshot} AND ${reviewFilesMatch}
         AND EXISTS (SELECT 1 FROM publishable_equipment_revisions p WHERE p.id=r.id)`
       const bindings = [...args, expected.reviewId, expected.publicationId]
       if (!await db.prepare(`SELECT 1 FROM pdf_generation_jobs j JOIN equipment_revisions r ON r.id=j.revision_id WHERE ${guard}`).bind(...bindings).first()) return conflict()

@@ -74,7 +74,7 @@ export async function publicOperations(request: Request, url: URL, env: Env, ver
     const time = Date.now()
     const date = seoulDay(time)
     const now = Math.floor(time / 1000)
-    const digest = await sha256(new TextEncoder().encode([env.VIEW_RATE_SECRET, Math.floor(now / 60), visitor].join('|')))
+    const digest = await sha256(new Uint8Array(new TextEncoder().encode([env.VIEW_RATE_SECRET, Math.floor(now / 60), visitor].join('|'))))
     await env.DB.prepare(`INSERT OR IGNORE INTO view_windows(equipment_id,visitor_digest,viewed_at,view_date)
       SELECT equipment_id,?,?,? FROM public_equipment WHERE public_slug=?`).bind(digest,now,date,slug).run()
     return new Response(null, {status:204})
@@ -96,7 +96,7 @@ export async function publicOperations(request: Request, url: URL, env: Env, ver
   if (!publicRow) return problem(404, '공개 장비를 찾을 수 없습니다.')
   if (publicRow !== data.revisionId) return problem(409, '공개 내용이 변경되었습니다. 장비를 다시 열어 주세요.')
   const window = Math.floor(Date.now() / 600_000)
-  const bucket = await sha256(new TextEncoder().encode([env.CORRECTION_RATE_SECRET, window, visitor].join('|')))
+  const bucket = await sha256(new Uint8Array(new TextEncoder().encode([env.CORRECTION_RATE_SECRET, window, visitor].join('|'))))
   const [, rate] = await db.batch([
     db.prepare('DELETE FROM correction_rate WHERE window < ?').bind(window),
     db.prepare(`INSERT INTO correction_rate VALUES(?,?,1)

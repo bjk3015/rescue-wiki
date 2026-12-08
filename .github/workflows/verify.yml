@@ -1,0 +1,42 @@
+name: Verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: browser-actions/setup-chrome@48483d551c22a1fe6154c6a195ccc6d5773dc8c4 # v2
+        id: chrome
+        with:
+          chrome-version: stable
+          install-dependencies: true
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run check:data
+      - run: npm run check:public
+      - run: npm run check:admin
+      - run: npm run check:content
+      - run: npm run check:pdf
+        env:
+          CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      - run: npm run check:operations
+        env:
+          CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      - run: npm run check:readiness

@@ -17,21 +17,31 @@ export async function readBytes(request: Request, limit: number) {
   // Let requests just over the limit finish sending so the client can read the 413.
   // Discard overflow bytes and stop reading if the sender continues past the grace range.
   const stopAt = limit + 64 * 1024
-  if (!request.body || Number(request.headers.get('content-length')) > stopAt) return null
+  const declared = Number(request.headers.get('content-length'))
+  if (!request.body || declared > stopAt) return null
+  const buffer = Number.isSafeInteger(declared) && declared > 0 && declared <= limit
+    ? new Uint8Array(declared) : undefined
   const reader = request.body.getReader()
   const chunks = []
   let length = 0
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
+    const offset = length
     length += value.length
     if (length > stopAt) {
       await reader.cancel()
       return null
     }
-    if (length <= limit) chunks.push(value)
+    if (buffer && length <= buffer.length) buffer.set(value, offset)
+    else if (length <= limit) {
+      if (buffer && offset <= buffer.length && !chunks.length) chunks.push(buffer.subarray(0, offset))
+      chunks.push(value)
+    }
   }
   if (length > limit) return null
+  if (buffer && length === buffer.length) return buffer
+  if (buffer && length < buffer.length) return buffer.slice(0, length)
   const result = new Uint8Array(length)
   let offset = 0
   for (const chunk of chunks) {

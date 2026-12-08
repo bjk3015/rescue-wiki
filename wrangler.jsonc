@@ -4,8 +4,8 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  // Add BROWSER and PUBLIC_SITE_ORIGIN to the approved environment as described in docs/PDF.md.
-  // Local bindings. Configure separate resource IDs before any deployment.
+  "workers_dev": false,
+  "preview_urls": false,
   "d1_databases": [{
     "binding": "DB",
     "database_name": "rescue-wiki-local",
@@ -16,5 +16,31 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api", "/api/*", "/admin", "/admin/*"]
+  },
+  "env": {
+    "staging": {
+      "name": "rescue-wiki-staging",
+      "d1_databases": [{"binding": "DB", "database_name": "rescue-wiki-staging", "database_id": "00000000-0000-0000-0000-000000000002"}],
+      "r2_buckets": [{"binding": "FILES", "bucket_name": "rescue-wiki-staging"}],
+      "browser": {"binding": "BROWSER"},
+      "ratelimits": [
+        {"name": "VIEW_LIMITER", "namespace_id": "3101", "simple": {"limit": 12, "period": 60}},
+        {"name": "CORRECTION_LIMITER", "namespace_id": "3102", "simple": {"limit": 8, "period": 60}}
+      ],
+      "triggers": {"crons": ["*/15 * * * *"]},
+      "vars": {"DEPLOYMENT_MODE": "staging"}
+    },
+    "production": {
+      "name": "rescue-wiki-production",
+      "d1_databases": [{"binding": "DB", "database_name": "rescue-wiki-production", "database_id": "00000000-0000-0000-0000-000000000003"}],
+      "r2_buckets": [{"binding": "FILES", "bucket_name": "rescue-wiki-production"}],
+      "browser": {"binding": "BROWSER"},
+      "ratelimits": [
+        {"name": "VIEW_LIMITER", "namespace_id": "3201", "simple": {"limit": 12, "period": 60}},
+        {"name": "CORRECTION_LIMITER", "namespace_id": "3202", "simple": {"limit": 8, "period": 60}}
+      ],
+      "triggers": {"crons": ["*/15 * * * *"]},
+      "vars": {"DEPLOYMENT_MODE": "production"}
+    }
   }
 }

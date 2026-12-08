@@ -1,6 +1,6 @@
 # 구조위키 개발계획 및 진행현황
 
-STEP 3-9에서 운영 편의 기능 및 격리 백업·복원을 검증했다. STEP 3-10에서는 사용자 승인 및 운영 설정 확정 후 실제 환경을 검증한다.
+STEP 3-10의 로컬 배포 준비를 진행했다. Cloudflare 검증환경과 운영환경은 각각 승인 후 진행한다.
 
 | 단계 | 상태 | 작업 범위 | 완료 기준 |
 | --- | --- | --- | --- |
@@ -136,3 +136,10 @@ STEP 3-9에서 운영 편의 기능 및 격리 백업·복원을 검증했다. S
 | 휴지통 | [PC](screenshots/ops-trash-desktop.png) | [모바일](screenshots/ops-trash-mobile.png) |
 | 백업 관리 | [PC](screenshots/ops-backup-desktop.png) | [모바일](screenshots/ops-backup-mobile.png) |
 | 환경설정 | [PC](screenshots/ops-settings-desktop.png) | [모바일](screenshots/ops-settings-mobile.png) |
+
+### STEP 3-10 · 종합 테스트 및 운영 배포 준비
+
+- **운영 배포 준비** · GitHub Actions, 분리한 Wrangler 설정과 배포 전 대상 검증, 조회수 중복 및 지역별 제한, 전체 백업과 격리 복원, 한국어 관리자·운영 문서를 추가했다.
+- **로컬 통과** · 기본 9개 검증과 `check:readiness`, `npm audit`. Chromium 360·390·768·1,440px, 대용량 백업 중단·재개와 2,001행 및 9 MiB 객체의 복원을 확인했다.
+- **검증환경 승인 대기** · Access, D1, R2, Browser Run, Turnstile, 무료 한도, 실제 기기, 인쇄된 QR 및 원격 백업·복구.
+- **운영환경 승인 및 자료 대기** · 검증 결과 보고, 정식 주소와 실제 관리자, 구조장비 내용연수 원본·공개 승인 자료·최종 TOOL 로고. [인수 검증표](ACCEPTANCE.md) · [배포 절차](DEPLOYMENT.md)

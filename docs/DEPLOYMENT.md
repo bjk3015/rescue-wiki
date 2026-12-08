@@ -1,0 +1,82 @@
+# 배포와 운영 한도
+
+STEP 3-10의 준비 단계에서는 로컬 및 GitHub Actions로 검증한다. Cloudflare 검증환경을 만들고 배포하는 작업, 정식 운영환경을 만들고 공개하는 작업은 각각 승인을 받은 뒤 진행한다.
+
+## 환경 구성
+
+| 환경 | Worker | D1 / 비공개 R2 | 인증 및 데이터 |
+| --- | --- | --- | --- |
+| 개발 | 로컬 Wrangler | `rescue-wiki-local` | 로컬 자동검증에서 임시 서명키와 가상 자료 사용 |
+| 검증 `staging` | `rescue-wiki-staging` | 각각 `rescue-wiki-staging` | 검증용 Access 앱, Turnstile 위젯, 시험 담당자, 검증용 장비 |
+| 운영 `production` | `rescue-wiki-production` | 각각 `rescue-wiki-production` | 운영용 Access 앱, Turnstile 위젯, 실제 관리자, 승인된 장비 |
+
+`wrangler.jsonc`의 D1 UUID는 자리표시자다. 실제 대상은 승인 후 아래 파일로 제공한다. 두 환경의 파일을 같은 준비 작업 디렉터리에서 관리하여 대상 중복 검사를 적용한다. `*.local` 파일은 Git에서 제외된다.
+
+`cloudflare.staging.local` 또는 `cloudflare.production.local`에 다음 JSON을 작성한다. 검증과 운영은 각각 해당하는 값으로 채운다.
+
+```json
+{
+  "mode": "staging",
+  "accountId": "<Cloudflare 계정 ID>",
+  "databaseId": "<이 환경에 생성한 D1 UUID>",
+  "publicOrigin": "https://rescue-wiki-staging.<계정 하위도메인>.workers.dev",
+  "adminOrigin": "https://rescue-wiki-staging.<계정 하위도메인>.workers.dev",
+  "accessTeam": "<팀 이름>.cloudflareaccess.com",
+  "accessAudience": "<해당 Access 애플리케이션 AUD>",
+  "turnstileSiteKey": "<이 환경의 실제 사이트 키>"
+}
+```
+
+`DEPLOYMENT_MODE`, `PUBLIC_SITE_ORIGIN`, `ADMIN_ORIGIN`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `TURNSTILE_SITE_KEY`는 위 설정으로 정한다. `ADMIN_EMAILS`는 쉼표로 구분한 허용 목록을 Worker 비밀값으로 등록한다. `TURNSTILE_SECRET`, `CORRECTION_RATE_SECRET`, `VIEW_RATE_SECRET`도 Worker 비밀값으로 개별 등록한다. 마지막 두 값은 환경별로 서로 다른 32바이트 이상의 무작위 값을 사용한다. 배포에 사용하는 Cloudflare 인증 정보와 비밀값은 담당자의 보호된 저장소에 보관한다.
+
+## 검증환경 승인 후 적용 순서
+
+1. Cloudflare 계정의 Workers, D1, R2, Browser Run 및 Zero Trust 사용 가능 여부와 사용하는 요금제를 확인한다. R2 계정 활성화에 결제수단 등록이 필요한 경우 사용자에게 확인한다.
+2. 검증 D1·R2와 Access 애플리케이션, Turnstile 위젯을 준비한다. R2의 공개 `r2.dev`와 공개 사용자 도메인을 비활성화한다. Turnstile에 검증 호스트를 허용한다. Browser Run은 Wrangler의 `BROWSER` 바인딩을 사용한다.
+3. 처음에는 `workers.dev`를 검토한다. Access 앱 하나에 해당 호스트의 `/admin`, `/admin/*`, `/api/admin`, `/api/admin/*`를 넣고 승인된 관리자만 허용한다. 서비스 토큰 정책이나 공개 우회 정책을 쓰지 않는다. 대시보드의 `workers.dev` 전체 보호 설정은 공개 페이지에도 로그인을 요구할 수 있으므로 경로별 앱이 해당 주소에서 작동하는지 먼저 확인한다. 무료 주소에서 경로별 앱과 같은 AUD를 사용할 수 없으면 검증용 사용자 도메인 또는 기존 도메인의 하위 도메인을 검토하고 적용 전 승인받는다. [workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) · [Access 앱 구성](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/)
+4. 다음 명령으로 대상과 번들을 확인한다. 이후 명령의 `대상확인값`은 `plan`에 표시된 `환경:Worker:D1 UUID`이다.
+
+```sh
+npm ci
+npm run release -- plan staging
+npm run release -- dry-run staging
+npm run release -- migrate staging '대상확인값'
+npm run release -- secret staging '대상확인값' ADMIN_EMAILS
+npm run release -- secret staging '대상확인값' TURNSTILE_SECRET
+npm run release -- secret staging '대상확인값' CORRECTION_RATE_SECRET
+npm run release -- secret staging '대상확인값' VIEW_RATE_SECRET
+npm run release -- deploy staging '대상확인값'
+```
+
+비밀값은 명령이 요청할 때 입력한다. 새 Worker에 처음 비밀값을 등록할 때 Wrangler가 Worker 생성을 묻는다면 승인받은 대상 이름과 계정을 대조한다. 자동 연결되는 미리보기 주소는 비활성화한다. 배포 직후 `/api/health`, 공개 장비 상세, 실제 관리자 로그인 및 로그아웃, 비공개 파일, 수정 접수, PDF, 백업을 [인수 검증표](ACCEPTANCE.md)에 따라 확인한다.
+
+## 운영 승인과 전환
+
+검증 결과와 남은 제약을 사용자에게 보고한다. 운영 주소·데이터·관리자·요금·복구 계획을 확인하고 별도 최종 승인을 받은 다음 같은 순서로 `production` 대상에 적용한다. 검증 DB·R2와 시험용 QR을 운영으로 복사하지 않는다. 운영 자료 반영 직전과 마이그레이션 직전에 [전체 백업](BACKUP.md)을 완료한다. 적용한 Git 커밋, 이전/새 Worker 버전, D1 마이그레이션 파일명과 적용 시각, R2 버킷 및 검증 결과를 인수인계 기록에 남긴다.
+
+정식 주소는 기존 관리 도메인의 하위 도메인 또는 등록·갱신 비용이 있는 새 도메인을 비교한 뒤 확정한다. Wrangler가 Custom Domain을 연결하려면 승인된 Cloudflare 영역이 필요하다. 확정 주소는 장비 상세·인쇄 QR·개별/통합 PDF 안의 QR·참고자료 연결·Access·Turnstile에 함께 적용한다. 주소가 바뀌면 장비 슬러그를 보존하고 이전 호스트의 인증서와 서비스 또는 HTTPS 리디렉션을 유지한다. 다시 생성한 PDF와 새 QR 라벨을 사용하며 이미 인쇄된 QR은 이전 주소가 살아 있어야 연결된다.
+
+장애 때는 Workers의 **Deployments**에서 정상 Worker 버전을 확인하고 DB 스키마와 호환되면 그 버전으로 되돌린다. D1 변경이 원인이면 별도 복구 DB와 R2를 준비해 데이터와 파일을 대조하고 승인 후 바인딩을 전환한다. Worker 버전 롤백과 데이터 복원은 개별 절차다. [Worker 롤백](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
+
+## 공식 무료 한도와 사용량 예시
+
+2026-12-08 기준 공식 문서 수치다. Cloudflare 및 GitHub 연결 계정의 실제 요금제, 공유 사용량, R2 활성화 조건은 검증환경 승인 후 대시보드에서 확인한다.
+
+| 지표 | 무료 범위 | 70% 확인 / 90% 조치 검토 |
+| --- | --- | --- |
+| Workers | 동적 요청 100,000건/일, CPU 10 ms/요청, 메모리 128 MB/isolate, 외부 하위 요청 50건/요청, 내부 서비스 하위 요청 1,000건/요청 | 70,000 / 90,000건, CPU p95 7 / 9 ms, 메모리 약 90 / 115 MB. 실패와 최대치도 함께 확인 |
+| D1 | 읽기 500만 행/일, 쓰기 10만 행/일, 전체 5 GB | 읽기 350만 / 450만, 쓰기 7만 / 9만, 저장 3.5 / 4.5 GB |
+| R2 Standard | 10 GB·월, Class A 100만 건/월, Class B 1,000만 건/월 | 7 / 9 GB·월, A 70만 / 90만, B 700만 / 900만 |
+| Browser Run | 10분/일, 동시 브라우저 3개 | 7 / 9분. PDF 생성 실패·재시도와 다른 Worker의 소비량도 포함 |
+| Access | 무료 플랜 최대 50명 기준 | 35 / 45명. 관리자 변경 시 기존 계정 회수 |
+| Turnstile | 위젯 최대 20개, 검증 요청 수 무제한 | 위젯 14 / 18개. 실제 접수 오류율과 앱 자체 제한 확인 |
+| 백업 | 오프사이트 매체·계정의 사용 가능 공간 | 저장공간의 70%에서 보존기간 검토, 90%에서 공간 확보 및 새 백업 완료 확인 |
+| GitHub Actions | 표준 호스팅 러너는 공개 저장소에서 무료. 비공개 저장소는 계정별 포함량 확인 | 사용 가능 분의 70% / 90%에서 PR 재실행 횟수와 계정 예산 확인 |
+
+[Workers 요금 및 한도](https://developers.cloudflare.com/workers/platform/pricing/) · [Workers 상세 한도](https://developers.cloudflare.com/workers/platform/limits/) · [D1 요금](https://developers.cloudflare.com/d1/platform/pricing/) · [R2 요금](https://developers.cloudflare.com/r2/pricing/) · [Browser Run 요금](https://developers.cloudflare.com/browser-run/pricing/) · [Zero Trust 요금](https://www.cloudflare.com/plans/zero-trust-services/) · [Turnstile 플랜](https://developers.cloudflare.com/turnstile/plans/) · [GitHub Actions 청구](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+
+예시로 장비 100대 × 사진·PDF·이전 버전 20 MB는 R2 약 2 GB다. 1,000회/일 열람에 상세·집계·파일 등을 합쳐 1회당 Worker 호출 6건, 조회 관련 D1 읽기 100행, 신규 집계 4행 쓰기(색인·정리 포함)를 가정하면 약 6천 요청, 10만 행 읽기, 4천 행 쓰기/일이다. 반면 500대 × 20 MB는 R2 약 10 GB로 파일 교체, 개발·검증, 기존 백업 사용량을 합치면 무료 범위를 넘을 수 있다. 하루 1만 회 열람을 같은 비율로 계산하면 Worker 6만 요청, D1 100만 행 읽기, 4만 행 쓰기이며, PDF Range 요청과 검색의 실제 D1 행 수에 따라 달라진다. 1회 생성 30초 × 하루 10회라면 Browser Run 5분이다. 2 GB 사본을 7개 유지하려면 오프사이트에 약 14 GB와 증분 여유 공간이 필요하다.
+
+대시보드의 Workers Metrics에서 CPU·실패, D1에서 읽고 쓴 행 수, R2에서 저장량·요청, Browser Run에서 실행 시간, Zero Trust에서 등록 좌석, GitHub Billing에서 실행 시간을 확인한다. 70%에서는 증가 원인과 추이를 조사하고 90%에서는 PDF 일괄 생성 일정·외부 요청 제한·자료 용량을 조정한다. Workers Paid 설정의 `limits.cpu_ms`는 요청당 연산 상한이다. GitHub 예산의 지출 중지 옵션은 지원되는 제품·계정 범위에서 확인한다. Cloudflare 알림과 대시보드 경보만으로 청구가 중지된다고 가정하지 않는다.
+
+무료 Workers의 10 ms CPU 또는 128 MB로 이미지 디코딩, SHA-256, 복잡한 PDF 분석·병합이 처리되는지는 실제 원격 측정이 필요하다. 업로드 상한은 25 MiB이며 통합 PDF는 별도 24 MiB 입력·출력 한도를 적용하므로 상한에 가까운 원본은 그대로 보존해도 한 통합본에 들어가지 않을 수 있다. 실패할 경우 승인된 작은 원본으로 분할하거나 검증을 유지하는 별도 처리 경로를 검토한다. Workers Paid는 공식 최저 USD 5/월부터이며 R2와 Browser Run 등의 초과 사용량은 각 요금표를 따른다.

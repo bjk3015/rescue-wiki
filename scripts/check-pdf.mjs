@@ -95,9 +95,6 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   const change = (path, status, body, method = 'POST') => api(path, status, { method, body }).then((response) => response.json())
   const get = (path) => api(path).then((response) => response.json())
   const latest = (id) => get(`${root}/equipment/${id}`)
-  const authorize = async (base, entry, asset) => {
-    await change(`${base}/files/${asset}?${new URLSearchParams({ revisionId: entry.revisionId, editVersion: entry.editVersion })}`, 200)
-  }
   const upload = async (base, entry, name, kind, body, mime) => {
     const params = new URLSearchParams({ revisionId: entry.revisionId, editVersion: entry.editVersion, kind, name })
     return (await (await api(base + '/files?' + params, 201, { method: 'POST', headers: { 'Content-Type': mime }, body })).json()).id
@@ -139,8 +136,6 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
     videos: [{ title: '영상 검증', source: 'YouTube', description: '원본 링크 예시', url: 'https://www.youtube.com/watch?v=example_123' }] }
   const draft = { ...initial, ...await change(base, 200, { ...basic, ...initial, content }, 'PUT') }
   const expected = { revisionId: draft.revisionId, editVersion: draft.editVersion, publicationId: null }
-  await change(base + '/pdf', 422, expected)
-  for (const id of [cover, inline, original]) await authorize(base, draft, id)
   await api(`/api/files/${original}`, 404, { auth: false, headers: { Range: 'bytes=0-7' } })
   await api(base + '/publish', 401, { method: 'POST', body: expected, auth: false })
   const range = await api(base + '/files/' + original, 206, { headers: { Range: 'bytes=0-7' } })
@@ -235,12 +230,15 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
     if (!mobile) await shot(page, 'published-detail')
     await page.locator(aria('전체 장비정보 PDF 열람')).click()
     await page.waitForSelector('.pdf-sheet:not([hidden]) canvas')
+    const areaHeight = await page.$eval('.pdf-scroll', (area) => area.clientHeight)
     await page.locator(aria('다음 페이지')).click()
-    await page.waitForSelector('canvas[aria-label="2쪽 PDF"]')
+    await page.waitForSelector('.pdf-sheet:not([hidden]) canvas[aria-label="2쪽 PDF"]')
+    assert.equal(await page.$eval('.pdf-scroll', (area) => area.clientHeight), areaHeight)
+    assert.equal(await page.$eval('.pdf-scroll', (area) => area.getAttribute('aria-busy')), 'false')
     await page.locator(aria('이전 페이지')).click()
     await page.locator(aria('페이지 번호')).fill('3')
     await page.keyboard.press('Enter')
-    await page.waitForSelector('canvas[aria-label="3쪽 PDF"]')
+    await page.waitForSelector('.pdf-sheet:not([hidden]) canvas[aria-label="3쪽 PDF"]')
     const width = await page.$eval('canvas', (element) => element.getBoundingClientRect().width)
     await page.locator(aria('확대')).click()
     await page.waitForFunction((original) => document.querySelector('canvas')?.getBoundingClientRect().width > original, {}, width)
@@ -267,6 +265,10 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
     }
     await page.locator(aria('PDF 미리보기 닫기')).click()
     await page.waitForSelector('.pdf-dialog', { hidden: true })
+    await page.locator('#related .document-actions button').click()
+    await page.waitForSelector('.pdf-sheet:not([hidden]) canvas[aria-label="1쪽 PDF"]')
+    assert.equal(await page.$eval('#pdf-dialog-title', (heading) => heading.textContent), related.title)
+    await page.locator(aria('PDF 미리보기 닫기')).click()
     await page.$eval('.footnote-button', (button) => button.scrollIntoView({ block: 'center' }))
     const state = await page.$eval('.footnote-button', (button) => {
       const rect = button.getBoundingClientRect()
@@ -388,8 +390,14 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
     title:section,source:null,document:{type:'doc',content:[paragraph('페이지를 나누지 않는 짧은 본문')]},footnotes:[]}))
   const shortDraft = await change(shortBase,200,{...currentShort,content:{coverId:null,specs:[],videos:[],documents:shortDocuments}},'PUT')
   await cooldown()
-  const before = Date.now()
+  print.control(() => { throw Object.assign(new Error('fixture print failure'), { fixtureFailure: true }) })
+  await change(shortBase + '/pdf',422,{...shortDraft,publicationId:null})
+  await ui.goto(origin + '/admin/equipment/' + short.id)
+  await ui.waitForFunction(() => document.querySelector('.publishing-panel [role="alert"]')?.textContent.includes('장비정보는 별도로 게시'))
   await change(shortBase + '/publish',200,{...shortDraft,publicationId:null})
+  print.control(undefined)
+  await cooldown()
+  const before = Date.now()
   const shortPublic = '/api/equipment/' + short.slug
   assert.equal((await get(shortPublic)).combinedId,null)
   const shortReview = await change(shortBase + '/pdf',200,{...shortDraft,publicationId:shortDraft.revisionId})

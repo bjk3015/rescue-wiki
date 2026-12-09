@@ -55,7 +55,7 @@ export function PublishingPanel({ id, slug, revisionId, editVersion, publication
     {error && <p role="alert">{error}</p>}
     {published && <p role="status">게시했습니다. <a href={`/equipment/${slug}`}>공개 장비 상세페이지 열기</a></p>}
     {draft && <>
-      <p className="muted">수정본을 저장한 뒤 연결 파일을 <a href="/admin/materials?scope=working" target="_blank" rel="noreferrer">자료 관리</a>에서 공개 승인하세요.</p>
+      <p className="muted">수정본을 저장한 뒤 연결 파일을 <a href="/admin/materials?scope=working" target="_blank" rel="noreferrer">자료 관리</a>에서 확인하세요. 검증된 파일은 장비정보 게시와 함께 공개됩니다.</p>
       <div className="publishing-review">
         <a href={editUrl(id) + '/preview'} target="_blank" rel="noreferrer">사용자 화면 검토</a>
         <label className="publishing-confirm"><input type="checkbox" checked={confirmed} disabled={disabled || Boolean(busy)}
@@ -65,12 +65,12 @@ export function PublishingPanel({ id, slug, revisionId, editVersion, publication
       </div>
     </>}
     {eligible && <>
-      {!error && review?.state === 'failed' && <p role="alert">{review.error}</p>}
+      {!error && review?.state === 'failed' && matches && <p role="alert">{review.error} 통합 PDF는 다시 시도할 수 있으며 장비정보는 별도로 게시할 수 있습니다.</p>}
       {review?.state === 'stale' && <p role="status">기존 통합 PDF는 최신 저장본과 다릅니다.</p>}
       {(busy === 'generate' || running) && <p role="status">통합 PDF를 생성하고 검증하는 중…</p>}
       <div className="admin-actions">
         <button type="button" className="button button-quiet" disabled={disabled || Boolean(busy) || running}
-          onClick={() => void act('generate')}>{review?.state === 'failed' ? '통합 PDF 생성 다시 시도' : file ? '통합 PDF 확인·갱신' : '통합 PDF 생성'}</button>
+          onClick={() => void act('generate')}>{matches && review?.state === 'failed' ? '통합 PDF 생성 다시 시도' : file ? '통합 PDF 확인·갱신' : '통합 PDF 생성'}</button>
         {resource && !disabled && <PdfActions resource={resource} open={() => setPdf(resource)} />}
       </div>
     </>}

@@ -11,10 +11,11 @@ import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler'
 async function checkDataFoundation({ DB, FILES }) {
   const migrations = new URL('../migrations/', import.meta.url)
   const files = (await readdir(migrations)).filter((name) => name.endsWith('.sql')).sort()
-  for (const name of files) {
+  async function migrate(name) {
     const sql = await readFile(new URL(name, migrations), 'utf8')
     await DB.batch(unstable_splitSqlQuery(sql).map((statement) => DB.prepare(statement)))
   }
+  for (const name of files.filter((name) => name !== '0009_verified_assets.sql')) await migrate(name)
 
   const query = (sql, ...values) => DB.prepare(sql).bind(...values)
   const run = (sql, ...values) => query(sql, ...values).run()
@@ -77,6 +78,30 @@ async function checkDataFoundation({ DB, FILES }) {
   }
 
   await run("INSERT INTO equipment (id, public_slug) VALUES (?, 'fixture'), ('other', 'other')", equipmentId)
+  const priorAssets = [
+    ['cover', 'private', '2026-12-01', null, 'approved'],
+    ['inline_image', 'private', '2026-12-01', '2026-12-01', 'private'],
+    ['uploaded_pdf', 'private', null, null, 'private'],
+    ['generated_pdf', 'revoked', '2026-12-01', null, 'revoked'],
+  ]
+  for (const [kind, state, verifiedAt, cleanupAt] of priorAssets) {
+    const id = assetIds.get(kind)
+    await run('UPDATE assets SET access_state=? WHERE id=?', state, id)
+    await run('INSERT INTO equipment_assets VALUES (?,?,?,?)', id, equipmentId, verifiedAt, cleanupAt)
+  }
+  const referenceAsset = assetIds.get('reference_pdf')
+  await run("UPDATE assets SET access_state='private' WHERE id=?", referenceAsset)
+  await run("INSERT INTO reference_asset_checks VALUES (?,?,'2026-12-01',NULL)", referenceAsset, referenceId)
+  await migrate('0009_verified_assets.sql')
+  for (const [kind, , , , expected] of priorAssets) {
+    const id = assetIds.get(kind)
+    assert.equal(await scalar('SELECT access_state AS value FROM assets WHERE id=?', id), expected)
+    await run("UPDATE assets SET access_state='approved' WHERE id=?", id)
+    await run('DELETE FROM equipment_assets WHERE asset_id=?', id)
+  }
+  assert.equal(await scalar('SELECT access_state AS value FROM assets WHERE id=?', referenceAsset), 'approved')
+  assert.equal(await scalar('SELECT count(*) AS value FROM public_asset_ids'), 0)
+
   await assert.rejects(run("UPDATE equipment SET public_slug = 'changed' WHERE id = ?", equipmentId), /immutable/)
   await assert.rejects(
     run(

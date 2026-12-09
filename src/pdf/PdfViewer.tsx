@@ -59,9 +59,9 @@ export default function PdfViewer({ resource }: { resource: PdfResource }) {
   const [scale, setScale] = useState<number | null>(null)
   const [width, setWidth] = useState(0)
   const [loadError, setLoadError] = useState('')
-  const [renderError, setRenderError] = useState('')
-  const [loadingPage, setLoadingPage] = useState(true)
-  const [links, setLinks] = useState<Link[]>([])
+  const [rendered, setRendered] = useState<{
+    pdf: PDFDocumentProxy; page: number; fitWidth: number; scale: number | null; links: Link[]; error?: string
+  }>()
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState<{ term: string; pages: number[]; index: number }>()
   const [searching, setSearching] = useState(false)
@@ -73,6 +73,11 @@ export default function PdfViewer({ resource }: { resource: PdfResource }) {
   const searchGeneration = useRef(0)
   const zoom = useRef(1)
   const pageCount = pdf?.numPages ?? 0
+  const fitWidth = scale === null ? width : 0
+  const current = pdf && rendered?.pdf === pdf && rendered.page === page &&
+    rendered.fitWidth === fitWidth && rendered.scale === scale ? rendered : undefined
+  const error = loadError || current?.error
+  const loading = !error && !current
 
   useEffect(() => {
     let alive = true
@@ -97,7 +102,6 @@ export default function PdfViewer({ resource }: { resource: PdfResource }) {
         searchGeneration.current++
         setSearching(false)
         setPdf(undefined)
-        setLinks([])
         setLoadError('공개 참고자료 버전이 변경되었습니다. 미리보기를 닫고 페이지를 새로고침하세요.')
         void source.destroy().catch(() => {})
       } catch { /* 다음 조회에서 공개 상태를 다시 확인한다. */ }
@@ -125,20 +129,18 @@ export default function PdfViewer({ resource }: { resource: PdfResource }) {
   }, [])
 
   useEffect(() => {
-    if (!pdf || !width) return
+    if (!pdf || (scale === null && !fitWidth)) return
     const node = canvas.current!
-    const previous = viewport.current!
+    const area = viewport.current!
+    area.scrollTop = 0
     let cancelled = false
     let render: ReturnType<Awaited<ReturnType<typeof pdf.getPage>>['render']> | undefined
     const draw = async () => {
       try {
         const selected = await pdf.getPage(page)
         if (cancelled) return
-        setLoadingPage(true)
-        setRenderError('')
-        setLinks([])
         const native = selected.getViewport({ scale: 1 })
-        const actual = scale ?? width / native.width
+        const actual = scale ?? fitWidth / native.width
         zoom.current = actual
         const view = selected.getViewport({ scale: actual })
         const density = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(6_000_000 / (view.width * view.height)))
@@ -150,21 +152,23 @@ export default function PdfViewer({ resource }: { resource: PdfResource }) {
         await render.promise
         const annotations = await selected.getAnnotations({ intent: 'display' })
         if (cancelled) return
-        setLinks(annotations.flatMap((annotation) => {
+        const links = annotations.flatMap((annotation) => {
           const href = annotation.subtype === 'Link' && safeLink(annotation.url)
           if (!href || !Array.isArray(annotation.rect) || annotation.rect.length !== 4) return []
           const [x1, y1] = view.convertToViewportPoint(annotation.rect[0], annotation.rect[1])
           const [x2, y2] = view.convertToViewportPoint(annotation.rect[2], annotation.rect[3])
           return [{ href, left: Math.min(x1, x2), top: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) }]
-        }))
-        setLoadingPage(false)
+        })
+        setRendered({ pdf, page, fitWidth, scale, links })
       } catch {
-        if (!cancelled) { setRenderError(resource.reference ? '참고자료의 최신 버전을 확인하려면 페이지를 새로고침하세요.' : '이 페이지를 표시할 수 없습니다.'); setLoadingPage(false) }
+        if (!cancelled) setRendered({ pdf, page, fitWidth, scale, links: [],
+          error: resource.reference ? '참고자료의 최신 버전을 확인하려면 페이지를 새로고침하세요.' : '이 페이지를 표시할 수 없습니다. 닫은 뒤 다시 열어 보세요.',
+        })
       }
     }
     void draw()
-    return () => { cancelled = true; render?.cancel(); previous.scrollTop = 0 }
-  }, [pdf, page, width, scale])
+    return () => { cancelled = true; render?.cancel() }
+  }, [pdf, page, fitWidth, scale, resource.reference])
 
   function go(number: number) {
     const next = Math.min(pageCount || 1, Math.max(1, Math.trunc(number) || 1))
@@ -252,13 +256,15 @@ export default function PdfViewer({ resource }: { resource: PdfResource }) {
     </div>
     <div className="pdf-feedback" role="status">{printing ? '인쇄용 페이지 준비 중…' : searching ? '문서 검색 중…' : notice ||
       (search ? `일치 페이지 ${search.index + 1}/${search.pages.length} · 다시 검색하면 다음 결과로 이동합니다.` : '이미지형 PDF는 텍스트 검색이 제한될 수 있습니다.')}</div>
-    <div className="pdf-scroll" ref={viewport} tabIndex={0} aria-label="PDF 페이지 영역">
-      {(loadError || renderError) && <p className="pdf-notice" role="alert">{loadError || renderError}</p>}
-      {!loadError && !renderError && loadingPage && <p className="pdf-notice" role="status">PDF 페이지를 불러오는 중…</p>}
-      <div className="pdf-sheet" hidden={!pdf || Boolean(loadError || renderError) || loadingPage}>
-        <canvas ref={canvas} aria-label={`${page}쪽 PDF`} />
-        {links.map((link, index) => <a key={index} href={link.href} target="_blank" rel="noreferrer noopener"
-          aria-label={link.href} title={link.href} style={{ left: link.left, top: link.top, width: link.width, height: link.height }} />)}
+    <div className="pdf-stage">
+      {error ? <p className="pdf-notice pdf-overlay" role="alert">{error}</p> :
+        loading && <p className="pdf-notice pdf-overlay" role="status">PDF 페이지를 불러오는 중…</p>}
+      <div className="pdf-scroll" ref={viewport} tabIndex={0} aria-label="PDF 페이지 영역" aria-busy={loading}>
+        <div className="pdf-sheet" hidden={!current || Boolean(error)}>
+          <canvas ref={canvas} aria-label={`${page}쪽 PDF`} />
+          {current?.links.map((link, index) => <a key={index} href={link.href} target="_blank" rel="noreferrer noopener"
+            aria-label={link.href} title={link.href} style={{ left: link.left, top: link.top, width: link.width, height: link.height }} />)}
+        </div>
       </div>
     </div>
   </div>

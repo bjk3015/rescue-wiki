@@ -88,7 +88,7 @@ async function save(db: D1DatabaseSession, files: R2Bucket, request: Request, ur
       SELECT ?,d.id,?,?,?,?,?,?,? FROM reference_documents d WHERE d.id = ? AND d.deleted_at IS NULL AND (${latest}) IS ?`)
       .bind(versionId, (previous?.version ?? 0) + 1, title, source, description, asset, editor, note, referenceId, previous?.id ?? null),
     ...(replace ? [
-      db.prepare(`UPDATE assets SET access_state='private' WHERE id = ? AND EXISTS (SELECT 1 FROM reference_versions WHERE id = ?)`).bind(asset, versionId),
+      db.prepare(`UPDATE assets SET access_state='approved' WHERE id = ? AND EXISTS (SELECT 1 FROM reference_versions WHERE id = ?)`).bind(asset, versionId),
       db.prepare(`UPDATE reference_asset_checks SET verified_at=CURRENT_TIMESTAMP,cleanup_candidate_at=NULL
         WHERE asset_id = ? AND EXISTS (SELECT 1 FROM reference_versions WHERE id = ?)`).bind(asset, versionId),
     ] : []),

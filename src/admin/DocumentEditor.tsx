@@ -216,7 +216,7 @@ function ReferencePicker({ value, footnotes, apply, remove }: {
     <label>공통 참고자료 선택<select value={selected} onChange={(event) => setSelected(event.target.value)}>
       <option value="">{result ? '자료를 선택하세요' : '불러오는 중…'}</option>
       {result?.data?.items.map((entry) => <option key={entry.referenceId} value={entry.referenceId}>
-        {entry.title}{entry.publishedId ? '' : ' (공개 승인 대기)'}</option>)}
+        {entry.title}{entry.publishedId ? '' : ' (게시 대기)'}</option>)}
     </select></label>
     {result?.error && <p role="alert">{result.error}</p>}
     <div className="content-controls">

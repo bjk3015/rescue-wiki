@@ -27,14 +27,14 @@ export function FileInput({ kind, onUpload, disabled = false }: {
     setBusy(true)
     setMessage(pdf ? '업로드 중…' : '사진 확인 및 변환 중…')
     try {
-      const prepared = pdf ? file : preparedPhoto ?? await preparePhoto(file)
+      const prepared = pdf ? file : preparedPhoto ?? await preparePhoto(file, kind === 'cover' ? 'cover' : 'inline_image')
       if (!pdf) setPreparedPhoto(prepared)
       setMessage('업로드 중…')
       await onUpload(prepared)
       setFile(undefined)
       setPreparedPhoto(undefined)
       setPreview('')
-      setMessage(pdf ? '업로드 완료' : '사진 업로드 및 연결 완료. 저장 상태를 확인하세요.')
+      setMessage('파일 업로드 완료. 연결을 저장하려면 편집 화면에서 저장하세요.')
     } catch (error) {
       setMessage((error as Error).message)
     } finally {

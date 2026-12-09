@@ -1,3 +1,4 @@
+import { sha256 } from './sha256'
 import { quotaParams, uploadQuotaGuard, type UsageEnv } from './usage'
 import { problem, readJson } from './admin-data'
 import { readBytes } from './content-assets'
@@ -13,11 +14,6 @@ const ref = `FROM reference_documents d JOIN reference_versions v ON v.id = (${l
   LEFT JOIN reference_publications p ON p.reference_id = d.id`
 const missing = () => problem(404, '공통 참고자료를 찾을 수 없습니다.')
 const conflict = () => problem(409, '공통 참고자료가 변경되었습니다. 새로고침 후 다시 시도하세요.')
-
-export async function sha256(bytes: Uint8Array<ArrayBuffer>) {
-  const digest = await crypto.subtle.digest('SHA-256', bytes)
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-}
 
 async function search(db: D1DatabaseSession, url: URL) {
   const query = (url.searchParams.get('q') ?? '').trim().slice(0, 200)

@@ -7,7 +7,7 @@ export const backupTables = [
   'insight_revisions','insight_publications','asset_removals',
 ] as const
 export const backupVersion = 1
-export const backupSchema = 7
+export const backupSchema = 8
 export const backupLimit = 8 * 1024 ** 2
 export type BackupRow = Record<string,string|number|null>
 export interface BackupManifest {

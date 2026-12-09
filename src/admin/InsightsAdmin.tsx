@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { emptyDocument, type ContentNode } from '../../shared/content-document'
 import { insightStates, suggestionStates, type InsightCategory, type InsightPost } from '../../shared/insights'
 import { SafeDocument } from '../public/SafeDocument'
+import { useUnsavedWarning } from './useUnsavedWarning'
 import type { FootnoteLink } from '../../shared/reference'
 import { adminFetch, mutate, useAdminData } from './admin-client'
 const DocumentEditor = lazy(() => import('./DocumentEditor').then(module => ({default:module.DocumentEditor})))
@@ -9,12 +10,14 @@ const DocumentEditor = lazy(() => import('./DocumentEditor').then(module => ({de
 const route = '/insights'
 const screen = '/admin/insights'
 
-function Edit({item,categories}: {item?:InsightPost;categories:InsightCategory[]}) {
+function Edit({item,categories,dirty,onDirty}: {item?:InsightPost;categories:InsightCategory[];dirty:boolean;onDirty:()=>void}) {
   const [document,setDocument] = useState<ContentNode>(item ? JSON.parse(item.document) : emptyDocument)
   const [footnotes,setFootnotes] = useState<FootnoteLink[]>(item?.footnotes ?? [])
   const [preview,setPreview] = useState(false)
   const [busy,setBusy] = useState(false)
   const [status,setStatus] = useState('')
+  const [uploaded,setUploaded] = useState(false)
+  const allowNavigation = useUnsavedWarning(dirty || busy)
   async function save(event:FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const button = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null
@@ -28,21 +31,24 @@ function Edit({item,categories}: {item?:InsightPost;categories:InsightCategory[]
       const {id} = await mutate<{id:string}>(route + (item ? '/' + item.id : ''),item ? 'PUT' : 'POST',{
         title:data.title,categoryId:data.categoryId,document,footnotes,state,pinned:data.pinned === 'on',version:item?.version,
       })
+      allowNavigation.current = true
       window.location.assign(screen + '?id=' + id)
     } catch (error) { setStatus((error as Error).message); setBusy(false) }
   }
-  return <form className="card operations-form" onSubmit={save}>
+  return <form className="card operations-form" onChange={onDirty} onSubmit={save}>
     <h2>{item ? '게시글 편집' : '게시글 작성'}</h2>
     {item && <p>현재 상태 {insightStates[item.state]}{item.publishedVersion != null && ` · 공개본 버전 ${item.publishedVersion}`}</p>}
     <label>제목<input name="title" required minLength={2} maxLength={150} defaultValue={item?.title} /></label>
     <label>분류<select name="categoryId" required defaultValue={item?.categoryId}>{categories.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
     <label><input name="pinned" type="checkbox" defaultChecked={item?.pinned === 1} /> 중요 게시글 상단 고정</label>
-    {item && item.state !== 'deleted' ? <Suspense fallback={<p role="status">편집기를 불러오는 중…</p>}><DocumentEditor id={item.id} value={document} footnotes={footnotes} onChange={(value,notes)=>{setDocument(value);setFootnotes(notes)}}
+    {item && item.state !== 'deleted' ? <Suspense fallback={<p role="status">편집기를 불러오는 중…</p>}><DocumentEditor id={item.id} value={document} footnotes={footnotes} onChange={(value,notes)=>{setDocument(value);setFootnotes(notes);onDirty()}}
       disabled={busy} imagePath={asset => '/api/admin/insights/' + item.id + '/files/' + asset}
       upload={async (_kind,file) => {
         const asset = await adminFetch<{id:string}>('/insights/' + item.id + '/files',{
           method:'POST',body:file,headers:{'Content-Type':file.type,'X-Rescue-CSRF':'1'},
         })
+        setUploaded(true)
+        onDirty()
         return asset.id
       }} /></Suspense> : !item && <p>초안을 만든 뒤 본문과 사진을 편집할 수 있습니다.</p>}
     {item && item.state !== 'deleted' && <>
@@ -50,13 +56,14 @@ function Edit({item,categories}: {item?:InsightPost;categories:InsightCategory[]
       {preview && <SafeDocument document={JSON.stringify(document)} imageIds={imageIds(document)}
         assetPath={asset=>routePhoto(item.id,asset)} />}
     </>}
+    {dirty && <p role="status">{uploaded ? '파일 업로드 완료. 저장하거나 게시하면 본문에 반영됩니다.' : '저장하지 않은 변경사항이 있습니다.'}</p>}
     <div className="content-controls">
-      {item?.state === 'deleted' ? <button className="button button-primary" value="private" formNoValidate disabled={busy}>비공개로 복원</button> : <>
-        <button className="button button-quiet" value="draft" disabled={busy}>{item ? '임시저장' : '초안 만들기'}</button>
+      {item?.state === 'deleted' ? <button className="button button-primary" value="private" formNoValidate disabled={busy || dirty}>비공개로 복원</button> : <>
+        <button className="button button-quiet" value="draft" disabled={busy}>{item ? '수정본 저장' : '초안 만들기'}</button>
         {item && <>
           <button className="button button-primary" value="published" disabled={busy}>{item.publishedVersion != null ? '재게시' : '게시'}</button>
-          <button className="button button-quiet" value="private" formNoValidate disabled={busy}>비공개</button>
-          <button className="button button-quiet" value="deleted" formNoValidate disabled={busy}>삭제</button>
+          <button className="button button-quiet" value="private" formNoValidate disabled={busy || dirty}>비공개</button>
+          <button className="button button-quiet" value="deleted" formNoValidate disabled={busy || dirty}>삭제</button>
         </>}
       </>}
     </div>
@@ -72,7 +79,7 @@ function imageIds(node:ContentNode): string[] {
 
 type Revision = {version:number;title:string;publishedAt:string;current:number;document:string}
 
-function InsightHistory({item}: {item:InsightPost}) {
+function InsightHistory({item,dirty}: {item:InsightPost;dirty:boolean}) {
   const [selected,setSelected] = useState<number>()
   const [offset,setOffset] = useState(0)
   const [message,setMessage] = useState('')
@@ -103,7 +110,7 @@ function InsightHistory({item}: {item:InsightPost}) {
     {detail?.data && <><h3>{detail.data.title}</h3>
       <SafeDocument document={detail.data.document} imageIds={imageIds(JSON.parse(detail.data.document))}
         assetPath={asset=>routePhoto(item.id,asset)} />
-      {item.state !== 'deleted' && <button type="button" className="button button-quiet" disabled={busy}
+      {item.state !== 'deleted' && <button type="button" className="button button-quiet" disabled={busy || dirty}
         onClick={()=>void restore(detail.data!.version)}>이 버전을 수정본으로 복원</button>}
     </>}
     {message && <p role="alert">{message}</p>}
@@ -114,6 +121,7 @@ type Suggestion = {id:string;title:string;message:string;category:string;state:k
 
 export function InsightsAdmin({url}: {url:URL}) {
   const [refresh,setRefresh] = useState(0)
+  const [dirty,setDirty] = useState(false)
   const [notice,setNotice] = useState('')
   const [busy,setBusy] = useState(false)
   const [offset,setOffset] = useState(0)
@@ -135,8 +143,8 @@ export function InsightsAdmin({url}: {url:URL}) {
     <header className="admin-title"><h1>구조 인사이트 관리</h1><a className="button button-primary" href={screen + '?id=new'}>게시글 작성</a></header>
     {(list?.error || item?.error || suggestions?.error) && <p role="alert">{list?.error ?? item?.error ?? suggestions?.error}</p>}
     {notice && <p role="status">{notice}</p>}
-    {list?.data && (selected === 'new' || item?.data) && <Edit key={selected} item={item?.data} categories={list.data.categories} />}
-    {item?.data && <InsightHistory key={item.data.id} item={item.data} />}
+    {list?.data && (selected === 'new' || item?.data) && <Edit key={selected} item={item?.data} categories={list.data.categories} dirty={dirty} onDirty={() => setDirty(true)} />}
+    {item?.data && <InsightHistory key={item.data.id} item={item.data} dirty={dirty} />}
     <section className="card operations-form"><h2>게시글</h2>
       {!list?.data?.items.length && <p>표시할 게시글이 없습니다.</p>}
       <ul className="content-list">{list?.data?.items.map(row => <li key={row.id}><a href={screen + '?id=' + row.id}>{row.title}</a> · {insightStates[row.state]}</li>)}</ul>

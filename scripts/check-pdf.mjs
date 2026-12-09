@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
 import { URL, URLSearchParams } from 'node:url'
 import { PDFDocument, PageSizes } from 'pdf-lib'
 import { decode } from 'fast-png'
@@ -187,7 +188,7 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   const review = await first
   print.control(undefined)
   assert.equal(review.state, 'ready')
-  assert.equal(review.files.length, 2)
+  assert.equal(review.files.length, 1)
   const combined = review.files.find((file) => file.combined)
   for (const file of review.files) {
     const bytes = new Uint8Array(await (await api(base + '/files/' + file.id)).arrayBuffer())
@@ -199,25 +200,24 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   }
   assert.equal((await change(base + '/pdf', 200, expected)).id, review.id)
   const versionSql = env.DB.prepare('UPDATE pdf_generation_jobs SET layout_version=? WHERE id=?')
-  assert.equal(await env.DB.prepare('SELECT layout_version FROM pdf_generation_jobs WHERE id=?').bind(review.id).first('layout_version'),2)
+  assert.equal(await env.DB.prepare('SELECT layout_version FROM pdf_generation_jobs WHERE id=?').bind(review.id).first('layout_version'),3)
   await versionSql.bind(1,review.id).run()
   try {
-    assert.equal(await get(base + '/pdf'),null)
-    await change(base + '/publish',409,{...expected,reviewId:review.id})
+    assert.equal((await get(base + '/pdf')).state,'stale')
     await api(base + '/files/' + combined.id)
   } finally {
-    await versionSql.bind(2,review.id).run()
+    await versionSql.bind(3,review.id).run()
   }
   await get(base + '/preview?review=' + review.id)
   await ui.waitForSelector('.publishing-review')
   await ui.$eval('.publishing-panel', (node) => node.scrollIntoView({ block: 'center' }))
   await shot(ui, 'publishing-review')
   // A regenerated or missing attachment must invalidate even a same-version preview token.
-  await env.DB.prepare("UPDATE content_items SET generated_asset_id=NULL WHERE revision_id=? AND section='combined'").bind(expected.revisionId).run()
+  await env.DB.prepare("UPDATE pdf_generation_jobs SET combined_asset_id=NULL WHERE id=?").bind(review.id).run()
   try {
     await api(base + '/preview?review=' + review.id, 409)
   } finally {
-    await env.DB.prepare("UPDATE content_items SET generated_asset_id=? WHERE revision_id=? AND section='combined'").bind(combined.id, expected.revisionId).run()
+    await env.DB.prepare("UPDATE pdf_generation_jobs SET combined_asset_id=? WHERE id=?").bind(combined.id,review.id).run()
   }
   const submit = { ...expected, reviewId: review.id }
   const competing = await Promise.all([200, 200].map(() => harness.fetch(base + '/publish', { method: 'POST',
@@ -327,7 +327,8 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   await cooldown()
   print.control(() => { throw Object.assign(new Error('fixture print failure'), { fixtureFailure: true }) })
   await change(base + '/pdf', 422, revision)
-  assert.equal((await get(publicDetail)).combinedId, combined.id)
+  assert.equal((await get(publicDetail)).combinedId, null)
+  assert.equal(Boolean((await get(publicDetail)).hasPreviousPdf),true)
   print.control(undefined)
   await cooldown()
   const beforeLong = Date.now()
@@ -359,7 +360,7 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   try { await change(base, 200, { ...current, name: '검토 이후 수정' }, 'PUT') } finally { resume() }
   await staleJob
   print.control(undefined)
-  assert.equal((await get(publicDetail)).combinedId, combined.id)
+  assert.equal((await get(publicDetail)).combinedId, null)
   await cooldown()
   const final = await latest(created.id)
   const finalReview = await change(base + '/pdf', 200, { ...final, publicationId: sealed.publicationId })
@@ -388,7 +389,32 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   const shortDraft = await change(shortBase,200,{...currentShort,content:{coverId:null,specs:[],videos:[],documents:shortDocuments}},'PUT')
   await cooldown()
   const before = Date.now()
-  const shortReview = await change(shortBase + '/pdf',200,{...shortDraft,publicationId:null})
+  await change(shortBase + '/publish',200,{...shortDraft,publicationId:null})
+  const shortPublic = '/api/equipment/' + short.slug
+  assert.equal((await get(shortPublic)).combinedId,null)
+  const shortReview = await change(shortBase + '/pdf',200,{...shortDraft,publicationId:shortDraft.revisionId})
+  assert.equal((await get(shortPublic)).combinedId,shortReview.files[0].id)
+  const generatedList = await get('/api/admin/files?scope=generated&equipment='+short.id)
+  assert.equal(generatedList.items.filter(file=>file.id===shortReview.files[0].id).length,1)
+  assert.equal(generatedList.total,1)
+  assert.equal(generatedList.totalBytes,generatedList.items[0].size)
+  await ui.goto(origin + '/admin/equipment/' + short.id)
+  await ui.locator(aria('제조사')).fill('수동 저장 전 변경')
+  await ui.waitForFunction(() => document.querySelector('.content-save')?.textContent.includes('저장하지 않은 변경사항'))
+  await wait(850)
+  assert.equal((await latest(short.id)).editVersion,shortDraft.editVersion)
+  let warning
+  ui.once('dialog', dialog=>{ warning=dialog.type(); void dialog.dismiss() })
+  await ui.click('a[href="/admin/equipment"]')
+  await ui.waitForFunction(() => document.querySelector('.content-save') !== null)
+  assert.equal(warning,'beforeunload')
+  assert.equal(await ui.$eval('input[value="수동 저장 전 변경"]', input=>input.value),'수동 저장 전 변경')
+  await ui.locator(aria('제조사')).fill(basic.manufacturer ?? '')
+  await ui.waitForFunction(() => !document.querySelector('.content-save')?.textContent.includes('저장하지 않은 변경사항'))
+  const metadataOnly = await change(shortBase,200,{...(await latest(short.id)),note:'인쇄에 들어가지 않는 수정 메모'},'PUT')
+  const reused = await change(shortBase + '/pdf',200,{...metadataOnly,publicationId:shortDraft.revisionId})
+  assert.equal(reused.files[0].id,shortReview.files[0].id)
+  assert.equal(await env.DB.prepare('SELECT browser_ms FROM pdf_generation_jobs WHERE id=?').bind(reused.id).first('browser_ms'),0)
   const shortElapsed = Date.now()-before
   const shortFile = shortReview.files.find(entry => entry.combined)
   assert.equal(shortFile.pages,1)

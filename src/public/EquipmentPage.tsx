@@ -97,6 +97,7 @@ export function EquipmentArticle({ item, assetPath = filePath }: { item: Equipme
         </div>
         {item.combinedId && <PdfActions label="전체 장비정보 PDF 열람" resource={resource(item, '전체 장비정보', assetPath(item.combinedId))}
           open={() => setPdf(resource(item, '전체 장비정보', assetPath(item.combinedId!)))} />}
+        {!item.combinedId && Boolean(item.hasPreviousPdf) && <p className="muted">기존 통합 PDF는 이 장비의 최신 정보와 다릅니다.</p>}
       </header>
       <nav className="card equipment-toc" aria-labelledby="toc-title">
         <h2 id="toc-title">목차</h2>

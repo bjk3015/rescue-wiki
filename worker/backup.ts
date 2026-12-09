@@ -1,7 +1,7 @@
 import { backupLimit, backupSchema, backupTables, backupVersion, type BackupManifest, type BackupRow } from '../shared/backup-format'
 import { problem } from './admin-data'
 import { json } from './public-equipment'
-import { sha256 } from './references'
+import { sha256 } from './sha256'
 import { base64 } from './print-layout'
 
 export async function adminBackup(db:D1DatabaseSession,bucket:R2Bucket,request:Request,path:string) {

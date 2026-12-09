@@ -68,7 +68,7 @@ const labels = { cover: '대표사진', inline_image: '본문 사진', uploaded_
 
 export function MaterialsPage() {
   const [pdf, setPdf] = useState<PdfResource>()
-  const [scope,setScope] = useState('current')
+  const [scope,setScope] = useState(() => new URLSearchParams(window.location.search).get('scope') === 'working' ? 'working' : 'current')
   const [page, setPage] = useState(0)
   const [serial, setSerial] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -96,16 +96,16 @@ export function MaterialsPage() {
     {message && <p role="status">{message}</p>}
     <section className="card admin-panel"><h2>장비 파일</h2>
       <label>표시 범위 <select value={scope} onChange={event => { setScope(event.target.value); setPage(0) }}>
-        <option value="current">현재 사용 중</option><option value="originals">직접 업로드한 원본 PDF</option>
+        <option value="current">현재 사용 중</option><option value="originals">직접 업로드한 원본 PDF</option><option value="generated">자동생성 PDF</option>
         {Object.entries(lifecycle).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>
       {cleanup ? <CleanupFiles key={scope} scope={scope} page={page} setPage={setPage} /> : <>
-      {result?.data && <p>{result.data.total}개 · {(result.data.totalBytes/1024**2).toLocaleString('ko-KR',{maximumFractionDigits:2})} MiB</p>}
+      {result?.data && <p>고유 파일 {result.data.total}개 · {(result.data.totalBytes/1024**2).toLocaleString('ko-KR',{maximumFractionDigits:2})} MiB</p>}
       {scope === 'cleanup' && <p><a href="/admin/backup">실패한 생성 작업 및 백업 기록 확인</a></p>}
       {result?.error && <p role="alert">{result.error}</p>}
       {!result && <p role="status">불러오는 중…</p>}
       {result?.data?.items.length === 0 && <p className="muted">등록된 파일이 없습니다.</p>}
-      <ul className="content-list">{result?.data?.items.map((item) => <li className="content-row" key={item.equipmentId + ':' + item.id}>
+      <ul className="content-list">{result?.data?.items.map((item) => <li className="content-row" key={item.id}>
         <h2>{item.name}</h2>
         <p className="muted">{labels[item.kind]} · {lifecycle[item.lifecycle]} · {(item.size / 1024).toLocaleString('ko-KR', { maximumFractionDigits: 1 })} KiB
           {' · '}{{ approved: '공개 승인', private: '비공개', revoked: '승인 취소' }[item.state]}{!item.verified && ' · 이전에 등록된 파일'}{!item.linked && ' · 현재 수정본 연결 없음'}</p>

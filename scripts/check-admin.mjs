@@ -89,10 +89,8 @@ test('관리자 인증, D1 수정본, 복제, 미리보기 및 공개 제한', a
     assert.equal(detail.publicationId, null)
     assert.deepEqual(detail.aliases, ['New alias', '신규 별칭'])
     assert.equal((await harness.fetch(publicApi + created.slug)).status, 404)
-    const incomplete = await change(equipment + '/' + created.id + '/publish', 'POST', 409, detail)
-    assert.match(incomplete.error, /통합 PDF/)
-    await assert.rejects(env.DB.prepare('INSERT INTO equipment_publications VALUES (?, ?, CURRENT_TIMESTAMP)')
-      .bind(created.id, detail.revisionId).run(), /revision is not ready to publish/)
+    await change(equipment + '/' + created.id + '/publish', 'POST', 200, detail)
+    assert.equal((await api(publicApi + created.slug)).combinedId, null)
 
     const path = equipment + '/secondary'
     const sealed = await api(path)
@@ -129,7 +127,7 @@ test('관리자 인증, D1 수정본, 복제, 미리보기 및 공개 제한', a
     assert.deepEqual(copied.aliases, ['Demo Alias'])
     const copyPreview = await api(equipment + '/' + duplicate.id + '/preview')
     assert.equal(copyPreview.specs.length, 2)
-    assert.equal(copyPreview.documents.length, 4)
+    assert.equal(copyPreview.documents.length, 3)
     assert.ok(copyPreview.documents.every((document) => document.fileId === null))
     assert.equal((await harness.fetch(publicApi + duplicate.slug)).status, 404)
     const firstEdit = await change(equipment + '/test', 'PUT', 200, { ...source, name: '검증용 장비 A 수정' })

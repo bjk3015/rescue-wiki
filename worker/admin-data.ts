@@ -145,7 +145,7 @@ function copyContent(db: D1DatabaseSession, source: string, target: string, same
       SELECT ?2 || ':' || section || ':' || position, ?2, section, position, title, source, description,
         production_mode, document_json, document_schema_version, uploaded_asset_id, coalesce(editor_key, id)
       FROM content_items WHERE revision_id = ?1 AND ${exists}
-        AND (?3 OR production_mode = 'web')`).bind(source, target, sameEquipment ? 1 : 0),
+        AND section<>'combined' AND (?3 OR production_mode = 'web')`).bind(source, target, sameEquipment ? 1 : 0),
     db.prepare(`INSERT INTO footnotes SELECT next.id, f.anchor_id, f.reference_id
       FROM footnotes f JOIN content_items old ON old.id = f.content_id
       JOIN content_items next ON next.revision_id = ?2 AND next.section = old.section AND next.position = old.position
@@ -270,10 +270,6 @@ export async function changeVisibility(db: D1DatabaseSession, id: string, action
   return problem(405, '지원하지 않는 요청 방식입니다.')
 }
 
-export const reviewFilesMatch = `NOT EXISTS (SELECT 1 FROM content_items c WHERE c.revision_id=r.id AND c.production_mode='web'
-  AND NOT EXISTS (SELECT 1 FROM pdf_generated_files f WHERE f.job_id=j.id AND f.content_id=c.id AND f.asset_id=c.generated_asset_id))
-  AND EXISTS (SELECT 1 FROM content_items c WHERE c.revision_id=r.id AND c.section='combined')`
-
 export async function revisionList(db: D1DatabaseSession, id: string) {
   const result = await db.prepare(`SELECT r.id,r.revision_no AS version,r.name,r.updated_at AS updatedAt,
     r.change_note AS note,r.editor_id AS editor,r.sealed_at IS NULL AS draft,p.revision_id=r.id AS published,
@@ -332,15 +328,15 @@ export async function preview(db: D1DatabaseSession, id: string, published: bool
     db.prepare(`${source} SELECT m.slug, r.name, r.manufacturer, r.model, r.cover_asset_id AS coverId,
       r.service_life_years AS serviceLife, r.updated_at AS updatedAt, p.path AS categoryPath,
       '03-' || p.path AS categoryCode, p.label AS categoryLabel,
-      (SELECT generated_asset_id FROM content_items WHERE revision_id=r.id AND section='combined') AS combinedId
+      coalesce((SELECT asset_id FROM current_equipment_pdfs WHERE revision_id=r.id ORDER BY started_at DESC LIMIT 1),
+        (SELECT generated_asset_id FROM content_items WHERE revision_id=r.id AND section='combined')) AS combinedId,
+      EXISTS(SELECT 1 FROM equipment_revisions prior WHERE prior.equipment_id=r.equipment_id AND (
+        EXISTS(SELECT 1 FROM pdf_generation_jobs j WHERE j.revision_id=prior.id AND j.state='ready')
+        OR EXISTS(SELECT 1 FROM content_items c WHERE c.revision_id=prior.id AND c.section='combined' AND c.generated_asset_id IS NOT NULL)
+      )) AS hasPreviousPdf
       FROM managed m JOIN equipment_revisions r ON r.id = CASE WHEN ?2 THEN m.publicationId ELSE m.revisionId END
       JOIN paths p ON p.id = r.category_id WHERE m.id = ?1 AND (?3 IS NULL OR EXISTS (
-        SELECT 1 FROM pdf_generation_jobs j WHERE j.id=?3 AND j.revision_id=r.id AND j.edit_version=r.edit_version
-        AND j.state='ready' AND j.publication_id IS m.publicationId AND ${reviewFilesMatch} AND j.reference_snapshot = (
-          SELECT json_group_array(json_array(reference_id,version_id)) FROM (
-            SELECT reference_id,version_id FROM revision_pdf_references WHERE revision_id=r.id ORDER BY reference_id
-          )
-        )
+        SELECT 1 FROM current_equipment_pdfs p WHERE p.job_id=?3 AND p.revision_id=r.id
       ))`).bind(...args),
     ...[
       'SELECT label, value FROM specification_rows',
@@ -355,7 +351,7 @@ export async function preview(db: D1DatabaseSession, id: string, published: bool
       SELECT CASE WHEN ?2 THEN publicationId ELSE revisionId END FROM managed WHERE id = ?1
     ) ORDER BY position`).bind(...(revision ? args : args.slice(0,2)))),
   ])
-  if (!base.results.length) return review ? problem(409, '검토한 수정본이 변경되었습니다. 새 PDF를 생성하고 다시 검토하세요.') : missing()
+  if (!base.results.length) return review ? problem(409, '검토한 수정본이 변경되었습니다. 최신 저장본을 다시 확인하세요.') : missing()
   return json({
     ...(base.results[0] as Record<string, unknown>), specs: specs.results,
     documents: (content.results as (Omit<DocumentItem, 'imageIds' | 'footnotes'> & { images: string; notes: string })[]).map(({ images, notes, ...item }) => ({ ...item, imageIds: JSON.parse(images), footnotes: JSON.parse(notes) })),
@@ -376,6 +372,7 @@ export async function adminAsset(db: D1DatabaseSession, files: R2Bucket, id: str
     SELECT cover_asset_id AS id FROM selected UNION
     SELECT uploaded_asset_id FROM content_items WHERE revision_id IN (SELECT id FROM selected) UNION
     SELECT generated_asset_id FROM content_items WHERE revision_id IN (SELECT id FROM selected) UNION
+    SELECT asset_id FROM current_equipment_pdfs WHERE revision_id IN (SELECT id FROM selected) UNION
     SELECT asset_id FROM content_images WHERE content_id IN (
       SELECT id FROM content_items WHERE revision_id IN (SELECT id FROM selected)
     )

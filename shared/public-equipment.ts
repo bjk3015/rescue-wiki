@@ -43,6 +43,7 @@ export interface EquipmentDetail extends EquipmentSummary {
   updatedAt: string
   categoryPath: string
   combinedId: string | null
+  hasPreviousPdf?: boolean
   specs: { label: string; value: string }[]
   documents: DocumentItem[]
   videos: { title: string; source: string | null; description: string | null; url: string }[]

@@ -102,9 +102,6 @@ export function UsagePanel() {
         <Meter label="D1 현재 데이터베이스 크기" value={data.d1Bytes === null ? null : data.d1Bytes/1_000_000} limit={500} unit=" MB" />
         <div><dt>신규 업로드 설정 한도</dt><dd>{data.uploadLimit === null ? '미설정' : storage(data.uploadLimit)}</dd></div>
         <Meter label="오늘 PDF 작업 브라우저 시간" value={data.browserMs === null ? null : data.browserMs/60000} limit={10} unit="분" />
-        <Meter label="Workers CPU p95" value={data.analytics?.site.cpuP95 == null ? null : data.analytics.site.cpuP95/1000} limit={10} unit=" ms" />
-        <Meter label="Workers CPU 최대" value={data.analytics?.site.cpuMax == null ? null : data.analytics.site.cpuMax/1000} limit={10} unit=" ms" />
-        <Meter label="Workers 메모리 최대" value={data.analytics?.site.memoryMax == null ? null : data.analytics.site.memoryMax/1024**2} limit={128} unit=" MiB" />
         {labels.map(([key,label,limit]) => <Meter key={key} label={label} value={data.analytics?.site[key] ?? null} limit={limit} />)}
       </dl>
       <h3>Cloudflare 계정 전체</h3>
@@ -115,6 +112,14 @@ export function UsagePanel() {
         <div><dt>D1 계정 전체 저장량(GB)</dt><dd><a href={d1} target="_blank" rel="noreferrer">Cloudflare D1에서 확인</a></dd></div>
       </dl>
       <p className="muted">일일·월간 집계는 UTC 기준입니다. 경고 기준은 무료 참고 한도의 70%와 90%입니다. R2 현재 용량은 파일 크기의 합계이며, 청구 GB-month는 기간 내 일별 최고 용량의 평균입니다. 무료 저장량 기준은 R2 Standard 월 10 GB-month, D1 계정 전체 5 GB입니다.</p>
+      <h3>시스템 성능 · 개별 요청</h3>
+      <p className="muted">오늘의 HTTP 요청 집계입니다. 무료 참고 기준은 요청당 CPU 10ms와 Worker 인스턴스 메모리 128MiB입니다.</p>
+      <dl className="usage-grid">
+        <div><dt>Workers CPU 95백분위</dt><dd>{data.analytics?.site.cpuP95 == null ? '조회할 수 없음' : format(data.analytics.site.cpuP95/1000) + ' ms'}</dd></div>
+        <div><dt>Workers CPU 최대</dt><dd>{data.analytics?.site.cpuMax == null ? '조회할 수 없음' : format(data.analytics.site.cpuMax/1000) + ' ms'}</dd></div>
+        <div><dt>Workers 메모리 최대</dt><dd>{storage(data.analytics?.site.memoryMax ?? null)}</dd></div>
+      </dl>
+      {(data.analytics?.site.cpuMax ?? 0) > 10_000 && <p role="status">10ms를 초과한 요청이 관측됐습니다. 해당 작업의 성능을 최적화해야 합니다.</p>}
       <details><summary>파일 유형별 및 장비별 등록 파일 용량</summary>
         <h4>파일 유형별</h4>
         <ul>{data.groups.map(row => <li key={row.kind}>{kinds[row.kind] ?? row.kind} · {row.count}개 · {storage(row.bytes)}</li>)}</ul>

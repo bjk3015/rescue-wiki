@@ -1,4 +1,7 @@
-const maxSide = 2400
+const profiles = {
+  cover: { side:1600, quality:.84, bytes:320 * 1024 },
+  inline_image: { side:1280, quality:.82, bytes:220 * 1024 },
+} as const
 const maxPixels = 50_000_000
 const maxInput = 25 * 1024 ** 2
 const maxOutput = 10 * 1024 ** 2
@@ -67,7 +70,7 @@ function confirmDimensions(width:number,height:number) {
     throw new Error('사진 해상도를 읽을 수 없거나 5,000만 픽셀을 초과했습니다.')
 }
 
-async function decode(blob:Blob, dimensions?:[number,number]) {
+async function decode(blob:Blob, maxSide:number, dimensions?:[number,number]) {
   if (typeof createImageBitmap === 'function') {
     const scale = dimensions ? Math.min(1,maxSide/Math.max(...dimensions)) : 1
     try {
@@ -87,7 +90,8 @@ async function decode(blob:Blob, dimensions?:[number,number]) {
 
 let converting = false
 
-export async function preparePhoto(file:File) {
+export async function preparePhoto(file:File, kind: keyof typeof profiles = 'cover') {
+  const {side:maxSide,quality,bytes:targetBytes} = profiles[kind]
   if (converting) throw new Error('다른 사진을 변환 중입니다. 완료된 뒤 다시 시도하세요.')
   if (file.size>maxInput) throw new Error('사진 원본은 25 MiB까지 변환할 수 있습니다.')
   converting=true
@@ -95,7 +99,7 @@ export async function preparePhoto(file:File) {
     const {mime,dimensions,transparent}=inspect(new Uint8Array(await file.slice(0,previewLength).arrayBuffer()))
     if (dimensions) confirmDimensions(...dimensions)
     if (!dimensions && mime!=='image/heic') throw new Error('사진 헤더에서 해상도를 확인할 수 없습니다.')
-    const decoded = await decode(file.slice(0,file.size,mime),dimensions).catch(()=>{
+    const decoded = await decode(file.slice(0,file.size,mime),maxSide,dimensions).catch(()=>{
       throw new Error(mime==='image/heic' ? '이 브라우저에서 HEIC·HEIF를 읽을 수 없습니다. JPG 또는 PNG로 변환한 뒤 다시 선택하세요.'
         : '사진 파일이 손상되었거나 이 브라우저에서 읽을 수 없습니다.')
     })
@@ -112,7 +116,9 @@ export async function preparePhoto(file:File) {
       decoded.release()
       released=true
       const outputType=transparent ? 'image/png' : 'image/jpeg'
-      const result=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,outputType,.86))
+      const encode = (quality:number) => new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,outputType,quality))
+      let result=await encode(quality)
+      if (result && !transparent && result.size>targetBytes) result=await encode(.70)
       if (!result || result.type!==outputType) throw new Error('사진을 변환할 수 없습니다.')
       if (result.size>maxOutput) throw new Error('변환한 사진이 10 MiB를 초과했습니다.')
       return new File([result],file.name.replace(/\.[^.]+$/,'')+(transparent ? '.png' : '.jpg'),{type:outputType})

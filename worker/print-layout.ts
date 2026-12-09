@@ -28,6 +28,8 @@ export const printCss = `
   .source { break-inside: avoid; } .source a { font-size: 9pt; }
 `
 export function base64(bytes: Uint8Array) {
+  const native = (bytes as Uint8Array & { toBase64?: () => string }).toBase64
+  if (native) return native.call(bytes)
   let binary = ''
   for (let index = 0; index < bytes.length; index += 16_384) binary += String.fromCharCode(...bytes.subarray(index, index + 16_384))
   return btoa(binary)

@@ -59,8 +59,13 @@ async function detail(db: D1DatabaseSession, slug: string) {
   const [base, specs, items, videos] = await db.batch([
     db.prepare(`${categoryPaths} ${summary}, p.path AS categoryPath,
       e.id AS revisionId, e.service_life_years AS serviceLife, e.updated_at AS updatedAt,
-      (SELECT a.id FROM content_items c JOIN public_asset_ids a ON a.id=c.generated_asset_id
-        WHERE c.section='combined' AND c.revision_id=e.id) AS combinedId
+      coalesce((SELECT p.asset_id FROM current_equipment_pdfs p WHERE p.revision_id=e.id ORDER BY p.started_at DESC LIMIT 1),
+        (SELECT a.id FROM content_items c JOIN public_asset_ids a ON a.id=c.generated_asset_id
+          WHERE c.section='combined' AND c.revision_id=e.id)) AS combinedId,
+      EXISTS(SELECT 1 FROM equipment_revisions prior WHERE prior.equipment_id=e.equipment_id AND prior.sealed_at IS NOT NULL AND (
+        EXISTS (SELECT 1 FROM pdf_generation_jobs j WHERE j.revision_id=prior.id AND j.state='ready')
+        OR EXISTS (SELECT 1 FROM content_items c WHERE c.revision_id=prior.id AND c.section='combined' AND c.generated_asset_id IS NOT NULL)
+      )) AS hasPreviousPdf
       ${publicRows} WHERE e.public_slug = ?`).bind(slug),
     db.prepare(`SELECT s.label, s.value FROM specification_rows s
       JOIN public_equipment e ON e.id = s.revision_id

@@ -4,7 +4,7 @@ import { checkedPdf, maxPdfPages } from './pdf-validation'
 export const maxGeneratedBytes = 24 * 1024 ** 2
 const [width, height] = PageSizes.A4
 
-export interface PdfPart { bytes: Uint8Array; printed?: boolean }
+export type PdfPart = { bytes: Uint8Array; printed: true } | { load: () => Promise<Uint8Array>; key: string; printed?: false }
 
 export async function combinePdf(parts: PdfPart[]) {
   if (parts.length === 1 && parts[0].printed) {
@@ -13,17 +13,19 @@ export async function combinePdf(parts: PdfPart[]) {
   }
   const combined = await PDFDocument.create()
   const printedPages = new Set<number>()
-  const occurrences = new Map<Uint8Array,number>()
-  for (const {bytes} of parts) occurrences.set(bytes,(occurrences.get(bytes) ?? 0)+1)
-  const repeated = new Map<Uint8Array,PDFDocument>()
-  for (const { bytes, printed } of parts) {
-    const source = repeated.get(bytes) ?? await checkedPdf(bytes)
-    const remaining = (occurrences.get(bytes) ?? 1)-1
-    if (remaining>0) repeated.set(bytes,source)
-    else repeated.delete(bytes)
-    occurrences.set(bytes,remaining)
+  const occurrences = new Map<string,number>()
+  for (const part of parts) if (!part.printed) occurrences.set(part.key,(occurrences.get(part.key) ?? 0)+1)
+  const repeated = new Map<string,PDFDocument>()
+  for (const part of parts) {
+    const source = part.printed ? await checkedPdf(part.bytes) : repeated.get(part.key) ?? await checkedPdf(await part.load())
+    if (!part.printed) {
+      const remaining = (occurrences.get(part.key) ?? 1)-1
+      if (remaining>0) repeated.set(part.key,source)
+      else repeated.delete(part.key)
+      occurrences.set(part.key,remaining)
+    }
     if (combined.getPageCount() + source.getPageCount() > maxPdfPages) throw new Error(`통합 PDF는 ${maxPdfPages}쪽까지 생성할 수 있습니다.`)
-    if (printed) {
+    if (part.printed) {
       const pages = await combined.copyPages(source, source.getPageIndices())
       for (const page of pages) {
         printedPages.add(combined.getPageCount())
@@ -66,5 +68,5 @@ export async function numberPages(document: PDFDocument, printedPages?: Set<numb
   })
   const result = await document.save()
   if (result.length > maxGeneratedBytes) throw new Error('생성된 PDF가 24 MiB를 초과했습니다.')
-  return new Uint8Array(result)
+  return result
 }

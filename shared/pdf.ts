@@ -3,7 +3,7 @@ export interface PdfReview {
   revisionId: string
   editVersion: number
   publicationId: string | null
-  state: 'running' | 'ready' | 'failed'
+  state: 'running' | 'ready' | 'failed' | 'stale'
   error: string | null
   files: { id: string; title: string; pages: number; combined: number }[]
 }

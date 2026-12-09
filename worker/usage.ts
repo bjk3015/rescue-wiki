@@ -39,9 +39,9 @@ async function inventory(bucket: R2Bucket) {
 
 async function readStorage(db: D1DatabaseSession, env: Env, now: number) {
   const [groups,equipment,browser,r2] = await Promise.all([
-    db.prepare('SELECT kind,sum(size_bytes) AS bytes,count(*) AS count FROM assets GROUP BY kind').all(),
+    db.prepare("SELECT kind,sum(size_bytes) AS bytes,count(*) AS count FROM assets WHERE access_state<>'pending' GROUP BY kind").all(),
     db.prepare(`SELECT e.id, (SELECT name FROM equipment_revisions WHERE equipment_id=e.id ORDER BY revision_no DESC LIMIT 1) AS name,
-      sum(a.size_bytes) AS bytes FROM assets a JOIN equipment e ON e.id=substr(a.object_key,11,instr(substr(a.object_key,11),'/')-1) WHERE a.object_key LIKE 'equipment/%'
+      sum(a.size_bytes) AS bytes FROM assets a JOIN equipment e ON e.id=substr(a.object_key,11,instr(substr(a.object_key,11),'/')-1) WHERE a.object_key LIKE 'equipment/%' AND a.access_state<>'pending'
       GROUP BY e.id ORDER BY bytes DESC,e.id LIMIT 50`).all(),
     db.prepare('SELECT coalesce(sum(browser_ms),0) AS ms FROM pdf_generation_jobs WHERE started_at>=? AND finished_at IS NOT NULL')
       .bind(now-now%day).first<number>('ms'),

@@ -3,7 +3,7 @@ import { equipmentAddress } from '../shared/equipment-qr'
 import { problem, readJson } from './admin-data'
 import type { Env } from './admin'
 import { categoryPaths, json } from './public-equipment'
-import { sha256 } from './references'
+import { sha256 } from './sha256'
 
 export interface OperationsEnv {
   TURNSTILE_SITE_KEY?: string

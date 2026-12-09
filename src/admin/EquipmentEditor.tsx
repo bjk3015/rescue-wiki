@@ -1,5 +1,6 @@
 import { PublishingPanel } from './PublishingPanel'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useUnsavedWarning } from './useUnsavedWarning'
+import { useRef, useState, type FormEvent } from 'react'
 import type { AdminCategory, AdminDetail, BasicEquipment } from '../../shared/admin-equipment'
 import { EquipmentPhoto } from '../public/EquipmentResults'
 import { youtubeSource, type EditableContent, type UploadKind } from '../../shared/content-document'
@@ -68,9 +69,10 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
   const busy = useRef(false)
   const [revision, setRevision] = useState({ revisionId: item?.revisionId, editVersion: item?.editVersion })
   const [saving, setSaving] = useState(false)
-  const registered = useRef(false)
   const [error, setError] = useState('')
-  const [dirtyOnce, setDirtyOnce] = useState(false)
+  const [savedOnce, setSavedOnce] = useState(false)
+  const [uploaded, setUploaded] = useState(false)
+  const [publication, setPublication] = useState({ id: item?.publicationId ?? null, name: item?.publishedName })
   const snapshot = JSON.stringify({ fields, content })
   const savedContent = (JSON.parse(saved) as { content?: EditableContent }).content
   const dirty = snapshot !== saved
@@ -81,18 +83,12 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
   const id = item?.id
 
   function changeContent(patch: Partial<EditableContent>) {
-    setDirtyOnce(true)
     setContent((previous) => previous && { ...previous, ...patch, footnoteEdits: true })
   }
 
-  useEffect(() => {
-    if (!dirty && !saving && !uploading) return
-    const warn = (event: BeforeUnloadEvent) => { if (!registered.current) event.preventDefault() }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty, saving, uploading])
+  const allowNavigation = useUnsavedWarning(dirty || saving || uploading)
 
-  const save = useCallback(async () => {
+  async function save() {
     if (!id || !dirty || !canSave || busy.current || expired) return
     busy.current = true
     setSaving(true)
@@ -104,19 +100,15 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
       })
       setRevision(next)
       setSaved(snapshot)
+      setSavedOnce(true)
+      setUploaded(false)
     } catch (reason) {
       setError((reason as Error).message)
     } finally {
       busy.current = false
       setSaving(false)
     }
-  }, [id, dirty, canSave, expired, fields, revision, content, saved, snapshot])
-
-  useEffect(() => {
-    if (!id || !dirty || !canSave || saving || uploading || error || expired) return
-    const timeout = window.setTimeout(() => void save(), 650)
-    return () => window.clearTimeout(timeout)
-  }, [id, dirty, canSave, saving, uploading, error, expired, save])
+  }
 
   async function upload(kind: UploadKind, file: File) {
     if (!id || !revision.revisionId || revision.editVersion === undefined || busy.current || expired)
@@ -128,6 +120,7 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
       const asset = await adminFetch<{ id: string }>(equipmentApi(id) + '/files?' + params, {
         method: 'POST', body: file, headers: { 'Content-Type': file.type, 'X-Rescue-CSRF': '1' },
       })
+      setUploaded(true)
       return asset.id
     } finally {
       busy.current = false
@@ -147,18 +140,18 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
   }
 
   function update<K extends keyof Fields>(field: K, value: Fields[K]) {
-    setDirtyOnce(true)
     setFields((previous) => ({ ...previous, [field]: value }))
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (item || saving || !canSave) return
+    if (item) { await save(); return }
+    if (saving || !canSave) return
     setSaving(true)
     setError('')
     try {
       const created = await mutate<{ id: string }>('/equipment', 'POST', payload(fields))
-      registered.current = true
+      allowNavigation.current = true
       window.location.replace(editUrl(created.id))
     } catch (reason) {
       setError((reason as Error).message)
@@ -168,7 +161,8 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
 
   const editingDisabled = uploading || Boolean(expired)
   const omitted = Number(new URLSearchParams(window.location.search).get('omitted'))
-  const hasDraft = item && (item.draftId !== null || revision.revisionId !== item.revisionId)
+  const hasDraft = Boolean(item && revision.revisionId !== publication.id &&
+    (item.draftId || revision.revisionId !== item.revisionId))
   return <div className="admin-stack">
     <header className="admin-title"><div>
       <a href="/admin/equipment">장비 관리</a>
@@ -179,10 +173,10 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
     {item && <section className="card admin-panel admin-versions" aria-label="장비 공개 상태">
       <EquipmentPhoto key={String(content?.coverId)} id={content?.coverId ?? null} assetPath={(asset) => assetUrl(item.id, asset)} />
       <div>
-        <p><strong>현재 공개본</strong> {item.publishedName ?? '비공개'}</p>
+        <p><strong>현재 공개본</strong> {publication.name ?? '비공개'}</p>
         <p><strong>작업용 수정본</strong> {hasDraft ? '있음' : '첫 변경을 저장하면 생성됩니다.'}</p>
         <div className="admin-actions">
-          {item.publicationId && <button type="button" className="button button-quiet" onClick={() => preview(true)}>공개본 미리보기</button>}
+          {publication.id && <button type="button" className="button button-quiet" onClick={() => preview(true)}>공개본 미리보기</button>}
           <button type="button" className="button button-quiet" onClick={() => preview(false)}>{hasDraft ? '수정본' : '현재 데이터'} 미리보기</button>
         </div>
       </div>
@@ -191,7 +185,8 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
       <div className="admin-actions">
         <p role="status">{uploading ? '파일 업로드 중…' : saving ? '저장 중…' : error ? '저장 실패'
           : dirty && !canSave ? '저장 대기 · 필수 입력과 파일을 확인하세요.'
-          : dirty ? '자동 임시저장 대기 중…' : dirtyOnce ? '저장 완료' : '변경사항은 자동 임시저장됩니다.'}</p>
+          : dirty ? uploaded ? '파일 업로드 완료 · 연결을 저장하세요.' : '저장하지 않은 변경사항이 있습니다.'
+          : savedOnce ? '저장 완료' : '변경사항은 저장 버튼을 눌러 반영합니다.'}</p>
         <button type="button" className="button button-primary" disabled={!dirty || !canSave || saving || editingDisabled}
           onClick={() => void save()}>{error ? '저장 다시 시도' : '지금 저장'}</button>
         {error && <button type="button" className="button button-quiet" disabled={Boolean(expired)}
@@ -204,6 +199,7 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
         <button type="button" className="button button-quiet" onClick={() => {
           if (!window.confirm('현재 화면의 입력으로 서버의 최신 수정본을 덮어쓸까요?')) return
           setRevision({ revisionId: latest.revisionId, editVersion: latest.editVersion })
+          setPublication({ id: latest.publicationId, name: latest.publishedName })
           setSaved(JSON.stringify({ fields: fieldsFrom(latest), content: latest.content }))
           setLatest(undefined)
           setError('')
@@ -236,14 +232,15 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
           onClick={() => changeContent({ coverId: null })}>대표사진 연결 해제</button></>}
       </div>}
       {!item && <div className="admin-wide admin-actions">
-        <button className="button button-primary" disabled={saving || !canSave}>등록 및 임시저장</button>
+        <button className="button button-primary" disabled={saving || !canSave}>등록 및 저장</button>
         {error && <p role="alert">{error}</p>}
       </div>}
     </form>
     {item && content && <div inert={uploading}><ContentSections id={item.id} active={active} content={content}
       change={changeContent} upload={upload} disabled={editingDisabled} /></div>}
     {item && <PublishingPanel key={`${revision.revisionId}:${revision.editVersion}:${dirty}`} id={item.id} slug={item.slug}
-      revisionId={revision.revisionId} editVersion={revision.editVersion} publicationId={item.publicationId}
+      revisionId={revision.revisionId} editVersion={revision.editVersion} publicationId={publication.id}
+      onPublish={() => setPublication({id: revision.revisionId!, name:fields.name})}
       disabled={dirty || saving || uploading || Boolean(expired) || Boolean(error)} draft={Boolean(hasDraft)}
       name={fields.name} model={fields.model || null} />}
   </div>

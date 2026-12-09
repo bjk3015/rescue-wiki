@@ -4,23 +4,25 @@ import { pdfName } from '../../shared/pdf'
 import { PdfActions, PdfDialog, type PdfResource } from '../pdf/PdfDialog'
 import { adminFetch, assetUrl, editUrl, equipmentApi, mutate } from './admin-client'
 
-export function PublishingPanel({ id, slug, revisionId, editVersion, publicationId, disabled, draft, name, model }: {
+export function PublishingPanel({ id, slug, revisionId, editVersion, publicationId, disabled, draft, name, model, onPublish }: {
   id: string; slug: string; revisionId?: string; editVersion?: number; publicationId: string | null;
-  disabled: boolean; draft: boolean; name: string; model: string | null;
+  disabled: boolean; draft: boolean; name: string; model: string | null; onPublish: () => void
 }) {
   const [review, setReview] = useState<PdfReview | null>()
   const [busy, setBusy] = useState<'generate' | 'publish'>()
-  const [confirmed, setConfirmed] = useState('')
+  const [confirmed, setConfirmed] = useState(false)
   const [error, setError] = useState('')
-  const [pdf, setPdf] = useState<PdfResource>()
   const [published, setPublished] = useState(false)
+  const [pdf, setPdf] = useState<PdfResource>()
   const path = equipmentApi(id)
-  const matches = review?.revisionId === revisionId && review?.editVersion === editVersion && review?.publicationId === publicationId
+  const eligible = draft || publicationId === revisionId
+  const matches = review?.revisionId === revisionId && review?.editVersion === editVersion
   const running = Boolean(matches && review?.state === 'running')
-  const ready = matches && review?.state === 'ready' && review.files.some((file) => file.combined) ? review : null
+  const file = matches && review?.state === 'ready' ? review.files[0] : undefined
+  const resource = file ? { source: assetUrl(id, file.id), title: file.title, name: pdfName(name, model, file.title) } : undefined
 
   useEffect(() => {
-    if (!draft || disabled || published) return
+    if (!eligible || disabled) return
     const controller = new AbortController()
     function refresh() {
       void adminFetch<PdfReview | null>(path + '/pdf', { signal: controller.signal }).then((next) => {
@@ -28,59 +30,50 @@ export function PublishingPanel({ id, slug, revisionId, editVersion, publication
       }).catch(() => {})
     }
     refresh()
-    const timer = running || busy === 'generate' || ready ? window.setInterval(refresh, ready ? 5000 : 2000) : undefined
+    const timer = running || busy === 'generate' ? window.setInterval(refresh, 2000) : undefined
     return () => { controller.abort(); window.clearInterval(timer) }
-  }, [path, revisionId, editVersion, draft, disabled, published, running, busy, Boolean(ready)])
+  }, [path, revisionId, editVersion, eligible, disabled, running, busy])
 
-  async function generate() {
-    setBusy('generate')
+  async function act(action: 'generate' | 'publish') {
+    setBusy(action)
     setError('')
-    setConfirmed('')
-    try { setReview(await mutate<PdfReview>(path + '/pdf', 'POST', { revisionId, editVersion, publicationId })) }
-    catch (reason) { setError((reason as Error).message) }
+    try {
+      const expected = { revisionId, editVersion, publicationId }
+      if (action === 'generate') setReview(await mutate<PdfReview>(path + '/pdf', 'POST', expected))
+      else {
+        await mutate(path + '/publish', 'POST', expected)
+        setPublished(true)
+        setConfirmed(false)
+        onPublish()
+      }
+    } catch (reason) { setError((reason as Error).message) }
     finally { setBusy(undefined) }
   }
 
-  async function publish() {
-    if (!ready || confirmed !== ready.id) return
-    setBusy('publish')
-    setError('')
-    try {
-      await mutate(path + '/publish', 'POST', { revisionId, editVersion, publicationId, reviewId: ready.id })
-      setPublished(true)
-    } catch (reason) {
-      setError((reason as Error).message)
-      setConfirmed('')
-    } finally { setBusy(undefined) }
-  }
-
-  return <section className="card admin-panel publishing-panel" aria-label="게시 검토">
-    <h2>PDF 생성 및 게시 검토</h2>
-    {published ? <div role="status" className="admin-actions"><strong>게시했습니다.</strong>
-      <a href={`/equipment/${slug}`}>공개 장비 상세페이지 열기</a><a href={editUrl(id)}>수정 화면 새로고침</a></div>
-      : !draft ? <p className="muted">변경을 저장하면 새 수정본을 검토할 수 있습니다.</p> : <>
-        <p className="muted">수정본을 저장하고 연결 파일을 <a href="/admin/materials" target="_blank" rel="noreferrer">자료 관리</a>에서 공개 승인하세요.</p>
-        {error && <p role="alert">{error}</p>}
-        {!error && matches && review?.state === 'failed' && <p role="alert">{review.error}</p>}
-        {(busy === 'generate' || running) && <p role="status">개별 PDF와 통합 PDF를 생성하고 검증하는 중…</p>}
-        <div className="admin-actions">
-          <button type="button" className="button button-quiet" disabled={disabled || Boolean(busy) || running}
-            onClick={() => void generate()}>{error || review?.state === 'failed' ? 'PDF 생성 다시 시도' : ready ? '생성본 및 승인 상태 다시 확인' : 'PDF 생성'}</button>
-          {ready && !disabled && <a href={`${editUrl(id)}/preview?review=${encodeURIComponent(ready.id)}`} target="_blank" rel="noreferrer">사용자 화면 검토</a>}
-        </div>
-        {ready && !disabled && <div className="publishing-review">
-          <p><strong>검토할 편집 버전 {ready.editVersion}</strong> · {ready.files.length}개 PDF</p>
-          <ul className="content-list">{ready.files.map((file) => {
-            const resource = { source: assetUrl(id, file.id), title: file.title, name: pdfName(name, model, file.title) }
-            return <li key={file.id} className="content-row"><strong>{file.title}</strong> <span className="muted">{file.pages}쪽</span>
-              <PdfActions resource={resource} open={() => setPdf(resource)} /></li>
-          })}</ul>
-          <label className="publishing-confirm"><input type="checkbox" checked={confirmed === ready.id} onChange={(event) => setConfirmed(event.target.checked ? ready.id : '')} />
-            사용자 화면과 승인된 개별·통합 PDF를 확인했습니다.</label>
-          <button type="button" className="button button-primary" disabled={confirmed !== ready.id || Boolean(busy)} onClick={() => void publish()}>
-            {busy === 'publish' ? '게시 중…' : '검토한 수정본 게시'}</button>
-        </div>}
-      </>}
+  return <section className="card admin-panel publishing-panel" aria-label="게시 및 통합 PDF">
+    <h2>게시 및 통합 PDF</h2>
+    {error && <p role="alert">{error}</p>}
+    {published && <p role="status">게시했습니다. <a href={`/equipment/${slug}`}>공개 장비 상세페이지 열기</a></p>}
+    {draft && <>
+      <p className="muted">수정본을 저장한 뒤 연결 파일을 <a href="/admin/materials?scope=working" target="_blank" rel="noreferrer">자료 관리</a>에서 공개 승인하세요.</p>
+      <div className="publishing-review">
+        <a href={editUrl(id) + '/preview'} target="_blank" rel="noreferrer">사용자 화면 검토</a>
+        <label className="publishing-confirm"><input type="checkbox" checked={confirmed} disabled={disabled || Boolean(busy)}
+          onChange={(event) => setConfirmed(event.target.checked)} /> 사용자 화면과 공개할 연결 자료를 확인했습니다.</label>
+        <button type="button" className="button button-primary" disabled={disabled || !confirmed || Boolean(busy)}
+          onClick={() => void act('publish')}>{busy === 'publish' ? '게시 중…' : '검토한 수정본 게시'}</button>
+      </div>
+    </>}
+    {eligible && <>
+      {!error && review?.state === 'failed' && <p role="alert">{review.error}</p>}
+      {review?.state === 'stale' && <p role="status">기존 통합 PDF는 최신 저장본과 다릅니다.</p>}
+      {(busy === 'generate' || running) && <p role="status">통합 PDF를 생성하고 검증하는 중…</p>}
+      <div className="admin-actions">
+        <button type="button" className="button button-quiet" disabled={disabled || Boolean(busy) || running}
+          onClick={() => void act('generate')}>{review?.state === 'failed' ? '통합 PDF 생성 다시 시도' : file ? '통합 PDF 확인·갱신' : '통합 PDF 생성'}</button>
+        {resource && !disabled && <PdfActions resource={resource} open={() => setPdf(resource)} />}
+      </div>
+    </>}
     {pdf && <PdfDialog resource={pdf} close={() => setPdf(undefined)} />}
   </section>
 }

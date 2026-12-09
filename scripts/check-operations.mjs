@@ -83,7 +83,17 @@ test('운영 편의 기능과 격리 백업 복원', {timeout:140000}, async t =
   await writeFile(file,JSON.stringify(archive))
   assert.equal((await restoreBackup(file)).target,'격리된 임시 D1·R2')
   assert.equal((await restoreBackup(file,true)).verified,true)
-  const legacySix = structuredClone(archive)
+  const legacySeven=structuredClone(archive)
+  legacySeven.schema=7
+  for (const asset of legacySeven.tables.assets) delete asset.validation_version
+  for (const job of legacySeven.tables.pdf_generation_jobs) {
+    delete job.input_hash
+    delete job.combined_asset_id
+    delete job.combined_pages
+  }
+  await writeFile(file,JSON.stringify(legacySeven))
+  assert.equal((await restoreBackup(file,true)).verified,true)
+  const legacySix = structuredClone(legacySeven)
   legacySix.schema=6
   for (const table of ['asset_removals','insight_publications','insight_revisions']) delete legacySix.tables[table]
   legacySix.tables.insight_posts.push({id:'legacy-post',category_id:'field',title:'이전 인사이트',

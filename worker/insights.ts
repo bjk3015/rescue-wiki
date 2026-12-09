@@ -1,12 +1,12 @@
-import { quotaParams, uploadQuotaGuard } from './usage'
+import { quotaParams, uploadQuota, uploadQuotaGuard } from './usage'
 import { problem, readJson } from './admin-data'
 import type { Env } from './admin'
 import { identifier, inspectDocument } from './content-document'
-import { readBytes, verifyUpload } from './content-assets'
+import { readBytes, uploadValidationVersion, verifyUpload } from './content-assets'
 import { serveFile, type StoredFile } from './file-response'
 import { caller, originAllowed, type ChallengeVerifier } from './operations'
 import { json } from './public-equipment'
-import { sha256 } from './references'
+import { sha256 } from './sha256'
 import type { ContentNode } from '../shared/content-document'
 
 const text = (value: unknown, min: number, max: number) => typeof value === 'string'
@@ -112,22 +112,48 @@ export async function adminInsights(db: D1DatabaseSession, env: Env, request: Re
     if (!existing) return problem(404,'편집할 게시글을 찾을 수 없습니다.')
     const bytes = await readBytes(request,10*1024**2)
     if (!bytes) return problem(413,'사진은 10 MiB까지 등록할 수 있습니다.')
-    if (!await verifyUpload(bytes,mime)) return problem(422,'사진이 손상되었거나 해상도 제한을 초과했습니다.')
-    const id = crypto.randomUUID()
-    const name = id + (mime === 'image/png' ? '.png' : '.jpg')
-    const key = 'insights/' + match[1] + '/' + name
     const hash = await sha256(bytes)
-    const [reserved] = await db.batch([
-      db.prepare(`INSERT INTO assets(id,kind,object_key,original_name,media_type,size_bytes,sha256)
-        SELECT ?,'inline_image',?,?,?,?,? WHERE ${uploadQuotaGuard}`)
-        .bind(id,key,name,mime,bytes.length,hash,...quotaParams(env,bytes.length)),
-      db.prepare('INSERT INTO insight_assets SELECT id,? FROM assets WHERE id=?').bind(match[1],id),
-    ])
-    if (!reserved.meta.changes) return problem(413,'관리자가 설정한 신규 업로드 한도에 도달했습니다.')
-    try { await env.FILES.put(key,bytes,{sha256:hash,httpMetadata:{contentType:mime}}) }
-    catch { return problem(503,'사진 저장에 실패했습니다.') }
-    await db.prepare("UPDATE assets SET access_state='private' WHERE id=?").bind(id).run()
-    return json({id},201)
+    const postId = match[1]
+    const identity = [postId,mime,hash,uploadValidationVersion]
+    const same = `SELECT a.id,a.object_key AS key,a.access_state AS state FROM insight_assets i
+      JOIN assets a ON a.id=i.asset_id WHERE i.post_id=? AND a.media_type=? AND a.sha256=? AND a.validation_version=?
+      AND a.access_state IN ('pending','private') ORDER BY a.access_state='pending',a.created_at LIMIT 1`
+    const find = () => db.prepare(same).bind(...identity).first<{id:string;key:string;state:string}>()
+    let asset = await find()
+    if (!asset) {
+      if (!await verifyUpload(bytes,mime)) return problem(422,'사진이 손상되었거나 해상도 제한을 초과했습니다.')
+      const id = crypto.randomUUID()
+      const name = id + (mime === 'image/png' ? '.png' : '.jpg')
+      const key = 'insights/' + postId + '/' + name
+      const [reserved] = await db.batch([
+        db.prepare(`INSERT INTO assets(id,kind,object_key,original_name,media_type,size_bytes,sha256,validation_version)
+          SELECT ?,'inline_image',?,?,?,?,?,? WHERE ${uploadQuotaGuard}
+          AND EXISTS (SELECT 1 FROM insight_posts WHERE id=? AND state<>'deleted') AND NOT EXISTS (${same})`)
+          .bind(id,key,name,mime,bytes.length,hash,uploadValidationVersion,...quotaParams(env,bytes.length),postId,...identity),
+        db.prepare('INSERT INTO insight_assets SELECT id,? FROM assets WHERE id=?').bind(postId,id),
+      ])
+      asset = reserved.meta.changes ? {id,key,state:'pending'} : await find()
+      if (!asset) return await uploadQuota(db,env,bytes.length)
+        ? problem(409,'게시글이 변경되었습니다.') : problem(413,'관리자가 설정한 신규 업로드 한도에 도달했습니다.')
+    }
+    const active = "EXISTS (SELECT 1 FROM insight_posts WHERE id=? AND state<>'deleted')"
+    if (asset.state === 'private') {
+      const object = await env.FILES.head(asset.key)
+      const live = await db.prepare(`SELECT 1 FROM assets WHERE id=? AND access_state='private' AND ${active}`).bind(asset.id,postId).first()
+      if (!live) return problem(409,'게시글 또는 사진이 변경되었습니다.')
+      return object?.size === bytes.length && object.checksums.toJSON().sha256 === hash
+        ? json({id:asset.id,reused:true}) : problem(503,'기존 사진의 저장 상태를 확인할 수 없습니다.')
+    }
+    const pending = await db.prepare(`UPDATE assets SET created_at=CURRENT_TIMESTAMP
+      WHERE id=? AND access_state='pending' AND ${active}`).bind(asset.id,postId).run()
+    if (!pending.meta.changes) return problem(409,'같은 파일이 처리 중이거나 게시글이 변경되었습니다.')
+    try {
+      const stored = await env.FILES.put(asset.key,bytes,{sha256:hash,httpMetadata:{contentType:mime}})
+      if (stored.size !== bytes.length || stored.checksums.toJSON().sha256 !== hash) throw new Error('R2 checksum')
+    } catch { return problem(503,'사진 저장에 실패했습니다.') }
+    const result = await db.prepare(`UPDATE assets SET access_state='private'
+      WHERE id=? AND access_state IN ('pending','private') AND ${active}`).bind(asset.id,postId).run()
+    return result.meta.changes ? json({id:asset.id},201) : problem(409,'사진 저장 중 게시글이 변경되었습니다.')
   }
   if (route === '/categories' && method === 'POST') {
     const data = await readJson(request,2000)

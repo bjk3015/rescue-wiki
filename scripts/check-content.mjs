@@ -30,7 +30,7 @@ test('수정본 자료 저장, 파일 소유권과 승인, 공개본 격리 및 
   const headers = { ...auth, Origin: url.origin, 'X-Rescue-CSRF': '1', 'Content-Type': 'application/json' }
   async function call(path, status, options = {}) {
     const response = await harness.fetch(path, { headers: auth, ...options })
-    assert.equal(response.status, status, response.status === status ? path : path + ' ' + await response.clone().text())
+    assert.equal(response.status, status, response.status === status ? path : path + ' ' + await response.clone().text() + JSON.stringify(harness.getLogs().slice(-4)))
     return response
   }
   async function get(path) { return (await call(path, 200)).json() }
@@ -70,6 +70,11 @@ test('수정본 자료 저장, 파일 소유권과 승인, 공개본 격리 및 
     await upload(path, original, { status: 422, bytes: oversizedImage })
     const jpg = jpeg.encode({ width: 2, height: 2, data: new Uint8Array(16).fill(255) }).data
     await upload(path, original, { name: '검증.jpg', mime: 'image/jpeg', bytes: jpg })
+    const truncatedJpeg = new Uint8Array([...jpg.subarray(0,jpg.length - 5),255,217])
+    await upload(path, original, { name:'손상.jpg',mime:'image/jpeg',bytes:truncatedJpeg,status:422 })
+    const wrongPngCrc = pic.slice()
+    wrongPngCrc[wrongPngCrc.length - 1] ^= 1
+    await upload(path, original, {name:'손상.png',bytes:wrongPngCrc,status:422})
     const cover = (await upload(path, original)).id
     const inline = (await upload(path, original, { kind: 'inline_image' })).id
     const uploaded = (await upload(path, original, { kind: 'uploaded_pdf', name: '원본.pdf', mime: 'application/pdf', bytes: pdfBytes })).id
@@ -81,6 +86,8 @@ test('수정본 자료 저장, 파일 소유권과 승인, 공개본 격리 및 
     await call('/api/files/' + cover, 404)
     const assets = await get('/api/admin/files?equipment=test')
     assert.equal(assets.items.find(({ id }) => id === cover).state, 'approved')
+    assert.equal(assets.total,new Set(assets.items.map(item=>item.id)).size)
+    assert.equal(assets.totalBytes,assets.items.reduce((sum,item)=>sum+item.size,0))
     const entry = await env.DB.prepare('SELECT object_key, sha256 FROM assets WHERE id = ?').bind(cover).first()
     assert.match(entry.object_key, /^equipment\/test\/cover\//)
     assert.match(entry.sha256, /^[a-f0-9]{64}$/)
@@ -138,7 +145,8 @@ test('수정본 자료 저장, 파일 소유권과 승인, 공개본 격리 및 
     working = await get(path)
     await change(path, 400, { ...working, content: { ...working.content, documents: [related] } })
     await change(path, 400, { ...working, content: { ...working.content, documents: [document, related] } })
-    const replacement = (await upload(path, working, { kind: 'uploaded_pdf', name: '교체.pdf', mime: 'application/pdf', bytes: pdfBytes })).id
+    const replacement = (await upload(path, working, { kind: 'uploaded_pdf', name: '교체.pdf', mime: 'application/pdf', bytes: pdfBytes, status: 200 })).id
+    assert.equal(replacement, uploaded)
     const changed = {
       ...working.content, coverId: null, specs: [{ label: '수정 행', value: '수정값' }, ...sourceSpecs].reverse(),
       videos: [...working.content.videos].reverse(),

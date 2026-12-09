@@ -1,5 +1,7 @@
 import { quotaParams, uploadQuota, uploadQuotaGuard, type UsageEnv } from './usage'
 import { decode as decodeJpeg } from 'jpeg-js'
+import { validateBaselineJpeg } from './jpeg-validation'
+import { sha256 } from './sha256'
 import { decode as decodePng } from 'fast-png'
 import { checkedPdf, maxUploadPdfBytes } from './pdf-validation'
 import { problem, equipmentDetail } from './admin-data'
@@ -8,6 +10,7 @@ import type { UploadKind } from '../shared/content-document'
 
 const paths: Record<UploadKind, string> = { cover: 'cover', inline_image: 'inline', uploaded_pdf: 'pdf/uploaded' }
 const maxPixels = 8_000_000
+export const uploadValidationVersion = 1
 const formats = {
   'image/jpeg': { suffix: /\.jpe?g$/i, ext: 'jpg', limit: 10 * 1024 ** 2 },
   'image/png': { suffix: /\.png$/i, ext: 'png', limit: 10 * 1024 ** 2 },
@@ -52,6 +55,21 @@ export async function readBytes(request: Request, limit: number) {
   return result
 }
 
+const pngCrcTable = Uint32Array.from({length:256}, (_,index) => {
+  let value = index
+  for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0)
+  return value
+})
+
+function pngChunkCrc(bytes: Uint8Array, start: number, end: number) {
+  let crc = 0xffffffff
+  for (let i = start; i < end; i++) crc = (crc >>> 8) ^ pngCrcTable[(crc ^ bytes[i]) & 255]
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+// Only simple, non-indexed canvas PNGs use streaming validation without a second raster pass.
+const canvasChunks = new Map([[0x73524742,1],[0x67414d41,4],[0x6348524d,32],[0x70485973,9]])
+
 async function validPng(bytes: Uint8Array<ArrayBuffer>) {
   const signature = [137, 80, 78, 71, 13, 10, 26, 10]
   if (bytes.length < 45 || !signature.every((byte, i) => bytes[i] === byte)) return false
@@ -62,15 +80,26 @@ async function validPng(bytes: Uint8Array<ArrayBuffer>) {
   if (!width || !height || width * height > maxPixels || bytes[24] > 8 || bytes[28] !== 0) return false
   const channels = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[bytes[25]]
   if (!channels) return false
-  const expected = height * (1 + Math.ceil(width * channels * bytes[24] / 8))
+  if (bytes[26] !== 0 || bytes[27] !== 0) return false
+  const stride = 1 + Math.ceil(width * channels * bytes[24] / 8)
+  const expected = height * stride
+  let canvasProfile = bytes[24] === 8 && (bytes[25] === 2 || bytes[25] === 6)
+  let dataEnded = false
   const data = []
   let ended = false
   for (let offset = 8; offset + 12 <= bytes.length;) {
     const length = view.getUint32(offset)
     const end = offset + length + 12
     const type = view.getUint32(offset + 4)
-    if (end > bytes.length) return false
-    if (type === 0x49444154) data.push(bytes.subarray(offset + 8, end - 4))
+    if (end > bytes.length || pngChunkCrc(bytes,offset+4,end-4) !== view.getUint32(end-4)) return false
+    if (type === 0x49484452 && offset !== 8) return false
+    if (type === 0x49444154) {
+      if (dataEnded) return false
+      data.push(bytes.subarray(offset + 8, end - 4))
+    } else {
+      dataEnded ||= data.length > 0
+      if (type !== 0x49484452 && type !== 0x49454e44 && canvasChunks.get(type) !== length) canvasProfile = false
+    }
     if (type === 0x49454e44) {
       if (length || end !== bytes.length) return false
       ended = true
@@ -85,6 +114,12 @@ async function validPng(bytes: Uint8Array<ArrayBuffer>) {
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
+    if (canvasProfile) {
+      const first = (stride - size % stride) % stride
+      for (let filter = first; filter < value.length; filter += stride) {
+        if (value[filter] > 4) { await reader.cancel(); return false }
+      }
+    }
     size += value.length
     if (size > expected) {
       await reader.cancel()
@@ -92,6 +127,7 @@ async function validPng(bytes: Uint8Array<ArrayBuffer>) {
     }
   }
   if (size !== expected) return false
+  if (canvasProfile) return true
   const raster = decodePng(bytes, { checkCrc: true })
   return raster.width === width && raster.height === height
 }
@@ -101,7 +137,9 @@ export async function verifyUpload(bytes: Uint8Array<ArrayBuffer>, mime: keyof t
     if (mime === 'image/png') return await validPng(bytes)
     if (mime === 'image/jpeg') {
       if (bytes[0] !== 255 || bytes[1] !== 216 || bytes.at(-2) !== 255 || bytes.at(-1) !== 217) return false
-      const image = decodeJpeg(bytes, { useTArray: true, tolerantDecoding: false, maxResolutionInMP: maxPixels / 1_000_000, maxMemoryUsageInMB: 60 })
+      const baseline = validateBaselineJpeg(bytes,maxPixels)
+      if (baseline !== undefined) return baseline
+      const image = decodeJpeg(bytes, { useTArray: true, formatAsRGBA:false, tolerantDecoding: false, maxResolutionInMP: maxPixels / 1_000_000, maxMemoryUsageInMB: 60 })
       return image.width > 0 && image.height > 0 && image.width * image.height <= maxPixels
     }
     await checkedPdf(bytes)
@@ -135,30 +173,62 @@ export async function uploadAsset(db: D1DatabaseSession, bucket: R2Bucket, reque
   const format = formats[mime]
   const bytes = await readBytes(request, format.limit)
   if (!bytes) return problem(413, '파일 크기 제한을 초과했습니다. 사진은 10 MiB, PDF는 25 MiB까지 등록할 수 있습니다.')
-  if (!await verifyUpload(bytes, mime)) return problem(422, '파일 내용을 읽을 수 없거나 페이지·해상도 한도를 초과했습니다. 능동 동작과 첨부 파일이 있는 PDF는 등록할 수 없습니다.')
-  const asset = crypto.randomUUID()
-  const key = `equipment/${id}/${paths[kind]}/${asset}.${format.ext}`
-  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  const hash = await sha256(bytes)
   const guard = [item.revisionId, item.editVersion, id]
-  const [insert] = await db.batch([
-    db.prepare(`INSERT INTO assets(id,kind,object_key,original_name,media_type,size_bytes,sha256)
-      SELECT ?,?,?,?,?,?,? WHERE ${revisionGuard} AND ${uploadQuotaGuard}`).bind(asset, kind, key, name, mime, bytes.length, hash, ...guard, ...quotaParams(usageEnv,bytes.length)),
-    db.prepare(`INSERT INTO equipment_assets(asset_id,equipment_id,cleanup_candidate_at)
-      SELECT id, ?, CURRENT_TIMESTAMP FROM assets WHERE id = ?`).bind(id, asset),
-  ])
-  if (!insert.meta.changes) return await uploadQuota(db,usageEnv,bytes.length)
-    ? problem(409, '업로드 중 수정본이 변경되었습니다.') : problem(413,'관리자가 설정한 신규 업로드 한도에 도달했습니다.')
+  const matchingUpload = `SELECT a.id,a.object_key AS key,a.access_state AS state FROM assets a
+    JOIN equipment_assets ea ON ea.asset_id=a.id WHERE ea.equipment_id=? AND a.kind=? AND a.sha256=?
+    AND a.media_type=? AND a.validation_version=? AND a.access_state IN ('pending','private','approved')
+    ORDER BY a.access_state='pending', a.created_at LIMIT 1`
+  const identity = [id,kind,hash,mime,uploadValidationVersion]
+  const existing = () => db.prepare(matchingUpload).bind(...identity).first<{id:string;key:string;state:string}>()
+  let asset = await existing()
+  if (!asset) {
+    const validated = mime === 'application/pdf' && await db.prepare(`SELECT 1 FROM assets
+      WHERE media_type=? AND sha256=? AND validation_version=? AND access_state IN ('private','approved') LIMIT 1`)
+      .bind(mime,hash,uploadValidationVersion).first()
+    if (!validated && !await verifyUpload(bytes, mime))
+      return problem(422, '파일 내용을 읽을 수 없거나 페이지·해상도 한도를 초과했습니다. 능동 동작과 첨부 파일이 있는 PDF는 등록할 수 없습니다.')
+    const assetId = crypto.randomUUID()
+    const key = `equipment/${id}/${paths[kind]}/${assetId}.${format.ext}`
+    const [insert] = await db.batch([
+      db.prepare(`INSERT INTO assets(id,kind,object_key,original_name,media_type,size_bytes,sha256,validation_version)
+        SELECT ?,?,?,?,?,?,?,? WHERE ${revisionGuard} AND ${uploadQuotaGuard}
+        AND NOT EXISTS (${matchingUpload})`)
+        .bind(assetId,kind,key,name,mime,bytes.length,hash,uploadValidationVersion,...guard,...quotaParams(usageEnv,bytes.length),...identity),
+      db.prepare(`INSERT INTO equipment_assets(asset_id,equipment_id,cleanup_candidate_at)
+        SELECT id, ?, CURRENT_TIMESTAMP FROM assets WHERE id = ?`).bind(id,assetId),
+    ])
+    asset = insert.meta.changes ? { id:assetId,key,state:'pending' } : await existing()
+    if (!asset) return await uploadQuota(db,usageEnv,bytes.length)
+      ? problem(409, '업로드 중 수정본이 변경되었습니다.') : problem(413,'관리자가 설정한 신규 업로드 한도에 도달했습니다.')
+  }
+
+  if (asset.state !== 'pending') {
+    const object = await bucket.head(asset.key)
+    const valid = object?.size === bytes.length && object.checksums.toJSON().sha256 === hash
+    const live = await db.prepare(`SELECT 1 FROM assets WHERE id=? AND access_state IN ('private','approved') AND ${revisionGuard}`)
+      .bind(asset.id,...guard).first()
+    if (!live) return problem(409,'업로드 중 파일 또는 수정본이 변경되었습니다.')
+    if (valid) return json({id:asset.id,reused:true})
+    return problem(503,'기존 파일의 저장 상태를 확인할 수 없습니다.')
+  }
+
+  const reserved = await db.prepare(`UPDATE assets SET created_at=CURRENT_TIMESTAMP
+    WHERE id=? AND access_state='pending' AND ${revisionGuard}`).bind(asset.id,...guard).run()
+  if (!reserved.meta.changes) return problem(409,'같은 파일이 처리 중이거나 수정본이 변경되었습니다. 다시 시도하세요.')
   try {
-    await bucket.put(key, bytes, { sha256: hash, httpMetadata: { contentType: mime } })
+    const stored = await bucket.put(asset.key, bytes, { sha256: hash, httpMetadata: { contentType: mime } })
+    if (stored.size !== bytes.length || stored.checksums.toJSON().sha256 !== hash) throw new Error('R2 checksum')
   } catch {
     return problem(503, '파일 저장소에 기록하지 못했습니다. 잠시 뒤 다시 시도하세요.')
   }
   const [ready] = await db.batch([
-    db.prepare(`UPDATE assets SET access_state = 'private' WHERE id = ? AND ${revisionGuard}`).bind(asset, ...guard),
-    db.prepare(`UPDATE equipment_assets SET verified_at = CURRENT_TIMESTAMP, cleanup_candidate_at = NULL
-      WHERE asset_id = ? AND EXISTS (SELECT 1 FROM assets WHERE id = ? AND access_state = 'private')`).bind(asset, asset),
+    db.prepare(`UPDATE assets SET access_state = CASE WHEN access_state='pending' THEN 'private' ELSE access_state END
+      WHERE id=? AND access_state IN ('pending','private','approved') AND ${revisionGuard}`).bind(asset.id,...guard),
+    db.prepare(`UPDATE equipment_assets SET verified_at=coalesce(verified_at,CURRENT_TIMESTAMP), cleanup_candidate_at=NULL
+      WHERE asset_id=? AND EXISTS (SELECT 1 FROM assets WHERE id=? AND access_state IN ('private','approved'))`).bind(asset.id,asset.id),
   ])
-  return ready.meta.changes ? json({ id: asset }, 201) : problem(409, '업로드 중 수정본이 변경되었습니다.')
+  return ready.meta.changes ? json({ id:asset.id }, 201) : problem(409, '업로드 중 수정본이 변경되었습니다.')
 }
 
 export async function approveAsset(db: D1DatabaseSession, bucket: R2Bucket, id: string, assetId: string, params: URLSearchParams) {
@@ -199,12 +269,15 @@ export async function listAssets(db: D1DatabaseSession, params: URLSearchParams)
     UNION
     SELECT f.asset_id, r.equipment_id, NULL FROM pdf_generated_files f JOIN pdf_generation_jobs j ON j.id=f.job_id
       JOIN equipment_revisions r ON r.id=j.revision_id
+  ), unique_owners AS (
+    SELECT asset_id,equipment_id,max(verified_at) AS verified_at FROM owners GROUP BY asset_id,equipment_id
   ), links AS (
     SELECT id AS revision_id, cover_asset_id AS asset_id FROM equipment_revisions WHERE cover_asset_id IS NOT NULL
     UNION SELECT revision_id, uploaded_asset_id FROM content_items WHERE uploaded_asset_id IS NOT NULL
     UNION SELECT revision_id, generated_asset_id FROM content_items WHERE generated_asset_id IS NOT NULL
     UNION SELECT c.revision_id,i.asset_id FROM content_images i JOIN content_items c ON c.id=i.content_id
-  ), listing AS (
+    UNION SELECT revision_id,asset_id FROM current_equipment_pdfs
+  ), entries AS (
     SELECT a.id, a.kind, a.original_name AS name, a.size_bytes AS size, a.access_state AS state,
     e.id AS equipmentId, r.name AS equipmentName, r.id AS revisionId, r.edit_version AS editVersion,
     o.verified_at IS NOT NULL AS verified, EXISTS (
@@ -220,15 +293,21 @@ export async function listAssets(db: D1DatabaseSession, params: URLSearchParams)
         WHERE f.asset_id=a.id AND j.state='ready') THEN 'history'
       WHEN a.kind='generated_pdf' THEN 'cleanup'
       ELSE 'unused' END AS lifecycle, a.created_at
-    FROM owners o JOIN assets a ON a.id = o.asset_id JOIN equipment e ON e.id = o.equipment_id
+    FROM unique_owners o JOIN assets a ON a.id = o.asset_id JOIN equipment e ON e.id = o.equipment_id
     JOIN equipment_revisions r ON r.id = coalesce(
       (SELECT id FROM equipment_revisions WHERE equipment_id = e.id AND sealed_at IS NULL),
       (SELECT revision_id FROM equipment_publications WHERE equipment_id = e.id),
       (SELECT id FROM equipment_revisions WHERE equipment_id = e.id ORDER BY revision_no DESC LIMIT 1))
     WHERE e.deleted_at IS NULL AND (?1 = '' OR e.id = ?1)
-    ) SELECT *, count(*) OVER() AS total, sum(size) OVER() AS totalBytes FROM listing
-    WHERE (?3='' AND lifecycle<>'cleanup') OR (?3='current' AND lifecycle IN ('published','working'))
-      OR (?3='originals' AND kind='uploaded_pdf' AND lifecycle<>'cleanup') OR lifecycle=?3
-    ORDER BY created_at DESC, id, equipmentId LIMIT 51 OFFSET ?2`).bind(id, Math.trunc(offset), scope).all<{total:number;totalBytes:number}>()
+    ), ranked AS (
+      SELECT *, row_number() OVER(PARTITION BY id ORDER BY
+        CASE lifecycle WHEN 'published' THEN 0 WHEN 'working' THEN 1 WHEN 'history' THEN 2 ELSE 3 END,
+        linked DESC,verified DESC,equipmentId) AS owner_rank FROM entries
+      WHERE (?3='' AND lifecycle<>'cleanup') OR (?3='current' AND lifecycle IN ('published','working'))
+        OR (?3='originals' AND kind='uploaded_pdf' AND lifecycle<>'cleanup')
+        OR (?3='generated' AND kind='generated_pdf' AND lifecycle IN ('published','working','history'))
+        OR lifecycle=?3
+    ) SELECT *, count(*) OVER() AS total, sum(size) OVER() AS totalBytes FROM ranked WHERE owner_rank=1
+    ORDER BY created_at DESC, id LIMIT 51 OFFSET ?2`).bind(id, Math.trunc(offset), scope).all<{total:number;totalBytes:number}>()
   return json({ items: items.results.slice(0, 50), more: items.results.length > 50, total:items.results[0]?.total ?? 0, totalBytes:items.results[0]?.totalBytes ?? 0 })
 }

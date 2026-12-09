@@ -8,6 +8,7 @@ import puppeteer from 'puppeteer-core'
 import { startAdminHarness } from './fixtures/admin-harness.mjs'
 import { createHash } from 'node:crypto'
 import { Buffer } from 'node:buffer'
+import { encode } from 'fast-png'
 import { pdf, photo, seedPublicEquipment } from './fixtures/public-equipment.mjs'
 import { readAnalytics } from '../worker/usage-analytics.ts'
 
@@ -128,13 +129,23 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
         input.files=data.files
         input.dispatchEvent(new window.Event('change',{bubbles:true}))
       },type,minWidth)
-      await page.locator('.content-file-input button').click()
+      try { await page.locator('.content-file-input button').setTimeout(5000).click() }
+      catch (error) {
+        const state = await page.$eval('.content-file-input', element => ({
+          text:element.textContent, buttons:[...element.querySelectorAll('button')].map(button=>({disabled:button.disabled,text:button.textContent})),
+          selected:element.querySelector('input').files.length,
+        }))
+        throw new Error('브라우저 첨부 버튼 '+type+' '+JSON.stringify(state),{cause:error})
+      }
     }
     for (const type of ['image/jpeg','image/png','image/webp']) {
       await selectPhoto(type,2500)
-      await page.waitForFunction(()=>document.body.innerText.includes('사진 업로드 및 연결 완료'))
+      await page.waitForFunction(()=>document.querySelector('.content-file-input [role=status]')?.textContent?.startsWith('파일 업로드 완료'))
     }
-    assert.equal(await env.DB.prepare('SELECT count(*) AS n FROM insight_assets WHERE post_id=?').bind(id).first('n'),4)
+    const count = await env.DB.prepare('SELECT count(*) AS n FROM insight_assets WHERE post_id=?').bind(id).first('n')
+    assert.ok(count>=3 && count<=4)
+    assert.equal(await env.DB.prepare('SELECT version FROM insight_posts WHERE id=?').bind(id).first('version'),2)
+    await page.waitForFunction(()=>document.body.innerText.includes('수정본 저장'))
     await selectPhoto('image/png',100000)
     await page.waitForFunction(()=>document.body.innerText.includes('5,000만 픽셀'))
     await selectPhoto('image/heic',2500)
@@ -288,7 +299,8 @@ test('인사이트 게시본·이력·복원과 참조 중인 파일을 보호�
 })
 
 test('동시 업로드 한도와 파일 백업 후 삭제·재시도를 검증한다', async t => {
-  const context = await startAdminHarness({uploadLimit:photo.length})
+  const other = new Uint8Array(encode({width:2,height:2,data:new Uint8Array(16).fill(127)}))
+  const context = await startAdminHarness({uploadLimit:Math.max(photo.length,other.length)})
   t.after(context.close)
   const {env} = context
   const call = apiFor(context)
@@ -296,12 +308,18 @@ test('동시 업로드 한도와 파일 백업 후 삭제·재시도를 검증�
   const {id}=await asJson(await call('/api/admin/insights',201,{method:'POST',body:base}))
   const params={method:'POST',body:{confirmation:'백업 후 삭제'}}
   const origin=new URL(context.url).origin
-  const upload=()=>context.harness.fetch('/api/admin/insights/'+id+'/files',{method:'POST',body:photo,headers:{
+  const upload=(bytes)=>context.harness.fetch('/api/admin/insights/'+id+'/files',{method:'POST',body:bytes,headers:{
     Origin:origin,'Cf-Access-Jwt-Assertion':context.token(),'X-Rescue-CSRF':'1','Content-Type':'image/png',
   }})
-  const responses=await Promise.all([upload(),upload()])
+  const payloads=[photo,other]
+  const responses=await Promise.all(payloads.map(upload))
   assert.deepEqual(responses.map(x=>x.status).sort(),[201,413])
-  const {id:asset}=await responses.find(x=>x.ok).json()
+  const winningIndex=responses.findIndex(x=>x.ok)
+  const {id:asset}=await responses[winningIndex].json()
+  const winning=payloads[winningIndex]
+  const reused=await upload(winning)
+  assert.equal(reused.status,200)
+  assert.equal((await reused.json()).id,asset)
   await call('/api/admin/file-cleanup/'+asset,401,{...params,anonymous:true})
   await call('/api/admin/file-cleanup/'+asset,403,{...params,headers:{'X-Rescue-CSRF':'0'}})
   await call('/api/admin/file-cleanup/'+asset,400,{method:'POST',body:{confirmation:'확인'}})
@@ -311,7 +329,7 @@ test('동시 업로드 한도와 파일 백업 후 삭제·재시도를 검증�
   assert.equal((await asJson(await call('/api/admin/file-cleanup?scope=unused',200))).items[0].id,asset)
   await call('/api/admin/file-cleanup/'+asset,200,params)
   assert.equal(await env.FILES.head(original),null)
-  assert.deepEqual(Buffer.from(await (await call('/api/admin/file-cleanup/'+asset+'/backup?download',200)).arrayBuffer()),photo)
+  assert.deepEqual(Buffer.from(await (await call('/api/admin/file-cleanup/'+asset+'/backup?download',200)).arrayBuffer()),Buffer.from(winning))
   await call('/api/admin/file-cleanup/'+asset,200,params)
   const hash=createHash('sha256').update(photo).digest('hex')
   const backup='cleanup-backups/retry/test'

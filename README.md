@@ -74,7 +74,7 @@ npm run preview
 
 `check:admin`과 `check:content`는 빌드 이후 격리된 로컬 Worker에서 임시 서명키와 D1·R2를 사용합니다. 관리자 인증과 장비 관리, 문서와 파일 검증, 수정본 충돌, 공개본 보호를 확인합니다.
 
-`wrangler.jsonc`에 로컬·검증·운영 환경별 리소스 이름과 D1 자리표시자를 관리합니다. 원격 명령은 [배포 절차](docs/DEPLOYMENT.md)의 대상 검증을 거칩니다. GitHub Actions는 PR과 main 변경을 로컬 자료로 검증합니다. 공개 파일은 승인과 현재 연결을 검사하는 Worker 주소에서 제공합니다. PDF 생성과 게시를 연결했습니다. 로컬 Chromium 검증과 승인 후 적용할 Browser Run 설정은 PDF 문서에서 확인할 수 있습니다. 바인딩을 추가하거나 수정한 뒤 `npm run cf:types`로 바인딩 타입을 생성할 수 있습니다. 관리자 API는 Worker에서 Cloudflare Access 서명과 계정 권한을 확인합니다. 로컬 비밀값은 Git에서 제외된 `.dev.vars` 파일을 사용하고 운영 설정 및 데이터는 별도로 관리합니다.
+`wrangler.jsonc`에 로컬·검증·운영 환경별 리소스 이름과 D1 자리표시자를 관리합니다. 원격 명령은 [배포 절차](docs/DEPLOYMENT.md)의 대상 검증을 거칩니다. GitHub Actions는 PR과 main 변경을 로컬 자료로 검증합니다. 공개 파일은 승인과 현재 연결을 검사하는 Worker 주소에서 제공합니다. 장비 게시와 장비별 통합 PDF 생성을 별도로 실행할 수 있습니다. 로컬 Chromium 검증과 승인 후 적용할 Browser Run 설정은 PDF 문서에서 확인할 수 있습니다. 바인딩을 추가하거나 수정한 뒤 `npm run cf:types`로 바인딩 타입을 생성할 수 있습니다. 관리자 API는 Worker에서 Cloudflare Access 서명과 계정 권한을 확인합니다. 로컬 비밀값은 Git에서 제외된 `.dev.vars` 파일을 사용하고 운영 설정 및 데이터는 별도로 관리합니다.
 
 `check:pdf`와 `check:operations`에는 Chromium(또는 `CHROMIUM_PATH`로 지정한 Chrome)과 Poppler가 필요합니다. `check:readiness`는 Cloudflare 자원 없이 배포 후보와 대용량 백업의 재개·복원을 검증합니다.
 

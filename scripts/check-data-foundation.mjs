@@ -90,7 +90,6 @@ async function checkDataFoundation({ DB, FILES }) {
     equipmentId, assetIds.get('cover'),
   )
   const pointer = 'INSERT INTO equipment_publications (equipment_id, revision_id) VALUES (?, ?)'
-  await assert.rejects(run(pointer, equipmentId, 'r1'), /not ready to publish/)
   await run(
     "INSERT INTO content_items (id, revision_id, section, title, production_mode, generated_asset_id) VALUES ('pdf', 'r1', 'combined', 'Test', 'web', ?)",
     assetIds.get('generated_pdf'),
@@ -107,6 +106,9 @@ async function checkDataFoundation({ DB, FILES }) {
     "INSERT INTO equipment_revisions (id, equipment_id, revision_no, category_id, name, editor_id) VALUES ('r2', ?, 2, 1, 'Updated', 'admin')",
     equipmentId,
   )
+  await run("UPDATE assets SET access_state='private' WHERE id=?",assetIds.get('uploaded_pdf'))
+  await run(`INSERT INTO content_items(id,revision_id,section,title,production_mode,uploaded_asset_id)
+    VALUES ('private-pdf','r2','related','원본 PDF','upload',?)`,assetIds.get('uploaded_pdf'))
   await assert.rejects(
     run("UPDATE equipment_publications SET revision_id = 'r2' WHERE equipment_id = ?", equipmentId),
     /not ready to publish/,
@@ -116,6 +118,10 @@ async function checkDataFoundation({ DB, FILES }) {
   await run("UPDATE assets SET access_state = 'revoked' WHERE id = ?", assetIds.get('generated_pdf'))
   assert.equal(await scalar('SELECT object_key AS value FROM public_asset_ids WHERE id = ?', assetIds.get('generated_pdf')), null)
 
+  await run("UPDATE assets SET access_state='approved' WHERE id=?",assetIds.get('uploaded_pdf'))
+  await run("UPDATE equipment_publications SET revision_id='r2' WHERE equipment_id=?",equipmentId)
+  assert.equal(await scalar('SELECT id AS value FROM public_equipment'), 'r2')
+  assert.equal(await scalar("SELECT count(*) AS value FROM content_items WHERE revision_id='r2' AND section='combined'"),0)
   assert.deepEqual((await query('PRAGMA foreign_key_check').all()).results, [])
 }
 

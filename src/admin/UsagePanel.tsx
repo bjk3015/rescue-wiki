@@ -15,6 +15,7 @@ const explanations: Record<Exclude<AnalyticsStatus, 'ok'>, string> = {
   no_data: 'Cloudflare가 이 기간의 집계 데이터를 반환하지 않았습니다.',
   rate_limit: 'Cloudflare 요청 한도에 도달했습니다. 잠시 후 다시 조회하세요.',
   network: 'Cloudflare 분석 API에 연결할 수 없습니다.',
+  redirect: 'Cloudflare 분석 API가 3xx 응답을 반환해 조회를 중단했습니다.',
   invalid_response: 'Cloudflare 응답에서 예상한 사용량 값을 확인할 수 없습니다.',
   upstream: 'Cloudflare 분석 API가 오류를 반환했습니다.',
 }

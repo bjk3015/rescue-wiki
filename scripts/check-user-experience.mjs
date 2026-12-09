@@ -129,7 +129,14 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
         input.files=data.files
         input.dispatchEvent(new window.Event('change',{bubbles:true}))
       },type,minWidth)
-      await page.locator('.content-file-input button').click()
+      try { await page.locator('.content-file-input button').setTimeout(5000).click() }
+      catch (error) {
+        const state = await page.$eval('.content-file-input', element => ({
+          text:element.textContent, buttons:[...element.querySelectorAll('button')].map(button=>({disabled:button.disabled,text:button.textContent})),
+          selected:element.querySelector('input').files.length,
+        }))
+        throw new Error('브라우저 첨부 버튼 '+type+' '+JSON.stringify(state),{cause:error})
+      }
     }
     for (const type of ['image/jpeg','image/png','image/webp']) {
       await selectPhoto(type,2500)

@@ -37,12 +37,12 @@ function Edit({item,categories,dirty,onDirty}: {item?:InsightPost;categories:Ins
       window.location.assign(screen + '?id=' + id)
     } catch (error) { setStatus((error as Error).message); setBusy(false) }
   }
-  return <form className="card operations-form" onChange={onDirty} onSubmit={save}>
+  return <form className="card operations-form" onSubmit={save}>
     <h2>{item ? '게시글 편집' : '게시글 작성'}</h2>
     {item && <p>현재 상태 {insightStates[item.state]}{item.publishedVersion != null && ` · 공개본 버전 ${item.publishedVersion}`}</p>}
-    <label>제목<input name="title" required minLength={2} maxLength={150} defaultValue={item?.title} /></label>
-    <label>분류<select name="categoryId" required defaultValue={item?.categoryId}>{categories.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-    <label><input name="pinned" type="checkbox" defaultChecked={item?.pinned === 1} /> 중요 게시글 상단 고정</label>
+    <label>제목<input name="title" required minLength={2} maxLength={150} defaultValue={item?.title} onChange={onDirty} /></label>
+    <label>분류<select name="categoryId" required defaultValue={item?.categoryId} onChange={onDirty}>{categories.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+    <label><input name="pinned" type="checkbox" defaultChecked={item?.pinned === 1} onChange={onDirty} /> 중요 게시글 상단 고정</label>
     {item && item.state !== 'deleted' ? <Suspense fallback={<p role="status">편집기를 불러오는 중…</p>}><DocumentEditor id={item.id} value={document} footnotes={footnotes} onChange={(value,notes)=>{setDocument(value);setFootnotes(notes);onDirty()}}
       disabled={busy} imagePath={asset => '/api/admin/insights/' + item.id + '/files/' + asset}
       upload={async (_kind,file) => {
@@ -149,8 +149,8 @@ export function InsightsAdmin({url}: {url:URL}) {
     <header className="admin-title"><h1>구조 인사이트 관리</h1><a className="button button-primary" href={screen + '?id=new'}>게시글 작성</a></header>
     {(list?.error || item?.error || suggestions?.error) && <p role="alert">{list?.error ?? item?.error ?? suggestions?.error}</p>}
     {notice && <p role="status">{notice}</p>}
-    {list?.data && (selected === 'new' || item?.data) && <Edit key={selected} item={item?.data} categories={list.data.categories} dirty={dirty} onDirty={() => setDirty(true)} />}
-    {item?.data && <InsightHistory key={item.data.id} item={item.data} dirty={dirty} />}
+    {list?.data && (selected === 'new' || item?.data) && <Edit key={`edit-${selected}`} item={item?.data} categories={list.data.categories} dirty={dirty} onDirty={() => setDirty(true)} />}
+    {item?.data && <InsightHistory key={`history-${item.data.id}`} item={item.data} dirty={dirty} />}
     <section className="card operations-form"><h2>게시글</h2>
       {!list?.data?.items.length && <p>표시할 게시글이 없습니다.</p>}
       <ul className="content-list">{list?.data?.items.map(row => <li key={row.id}><a href={screen + '?id=' + row.id}>{row.title}</a> · {insightStates[row.state]}</li>)}</ul>

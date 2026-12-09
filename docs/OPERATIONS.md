@@ -23,12 +23,14 @@
 
 Cloudflare 검증 시 확인할 항목과 실제 기기 검사 순서는 [인수 검증표](ACCEPTANCE.md)에 정리했습니다.
 
-## STEP 4-1 사용량 연동
+## 사용량과 업로드 한도
 
 관리자 대시보드는 R2 목록, D1 저장소 조회, PDF 작업 기록을 바탕으로 현재 환경을 집계한다. R2 목록은 최대 여덟 페이지까지 조회한다. 한도를 넘어 정확한 합계를 구할 수 없으면 조회 불가로 표시한다. Cloudflare API 결과는 운영 Worker 인스턴스에서 5분 동안 재사용한다.
 
-승인된 다음 배포 때 Cloudflare 대시보드의 API 토큰에서 해당 계정의 **Account Analytics Read** 권한으로 별도 토큰을 발급한다. 지정 환경의 Worker Secret `CF_ANALYTICS_TOKEN`에 등록한다. Worker 변수 `CF_ANALYTICS_ACCOUNT`, `CF_ANALYTICS_SCRIPT`, `CF_ANALYTICS_DATABASE`, `CF_ANALYTICS_BUCKET`에는 해당하는 계정 ID, 스크립트 이름, D1 ID, R2 버킷 이름을 지정한다. 배포 토큰은 별도로 관리한다. [Cloudflare Analytics 시작하기](https://developers.cloudflare.com/analytics/graphql-api/getting-started/)
+승인된 환경의 Cloudflare 대시보드에서 별도 API 토큰을 만든다. **Account → Account Analytics → Read** 권한 한 개와 해당 계정만 리소스로 지정한다. 대상 Worker의 **Settings → Variables and Secrets**에서 **Secret** 유형으로 `CF_ANALYTICS_TOKEN`을 등록하거나, `npm run release -- secret staging 터미널에_표시된_대상확인값 CF_ANALYTICS_TOKEN`을 실행하고 프롬프트에 값을 넣는다. 배포 스크립트가 대상 계정·Worker·D1·R2를 검증 설정에서 연결한다. 토큰은 배포용 토큰 및 소스와 분리한다. [Cloudflare Analytics 시작하기](https://developers.cloudflare.com/analytics/graphql-api/getting-started/)
 
-`UPLOAD_STORAGE_LIMIT_BYTES`에 양의 정수를 설정하면 장비 사진·원본 PDF, 공통 참고자료 PDF 및 인사이트 사진 업로드에서 등록 파일 합계를 검사한다. 이 값은 서비스 내부의 사전 점검 기준이다. 동시 업로드, 버킷에 별도로 보관한 파일 및 월 청구량에는 Cloudflare의 실제 지표를 사용한다. Browser Run 계정 총량은 Analytics 데이터 접근이 가능한 경우 표시한다. R2 월 평균 청구량은 계정의 청구 대시보드에서 확인한다.
+선택적으로 `cloudflare.staging.local`의 `uploadStorageLimitBytes`에 양의 정수 바이트를 지정한다. 장비 사진·원본 PDF, 공통 참고자료 PDF, 인사이트 사진은 D1에서 현재 등록 합계와 신규 크기를 비교하는 같은 쓰기로 용량을 확보한다. 대기 상태도 합계에 들어간다. 생성 PDF와 기존 자료는 다음 업로드의 합계에 반영된다. 백업 객체와 Cloudflare 청구량은 계정 사용량에서 별도로 확인한다.
+
+Cloudflare GraphQL에서 환경 필터와 계정 전체를 구분해 UTC 일일 Workers HTTP 호출·CPU·메모리, D1 행 및 월간 R2 Standard 작업을 조회한다. 환경의 PDF 시간은 앱 작업 기록이고 Browser Run 계정 총량은 Analytics 지표다. 권한·데이터 부족으로 계산할 수 없는 값은 조회 불가로 표시한다. 70%부터 주의, 90%부터 경고를 표시한다. R2 현재 바이트는 버킷 목록의 합계다. 청구 GB-month는 일별 최고 용량을 청구 기간에 걸쳐 평균낸 값이며 연결된 Cloudflare 청구 페이지에서 확인한다.
 
 PDF 생성의 Worker CPU 최고치를 조사할 때는 생성 시각과 함께 요청 경로 `POST /api/admin/equipment/{id}/pdf`, 호출 결과 및 CPU 시간을 같은 요청 로그에서 대조한다. 분별 최고치만으로는 원인을 배정할 수 없다. 무료 플랜의 CPU 한도에서 대형 문서 병합이 반복 실패하면 관리 PC에서 A4 PDF를 생성해 검증된 원본 업로드 흐름으로 등록하는 방법을 우선 비교한다. 로컬 생성은 계정 사용량을 줄일 수 있으며 담당자의 생성·버전 관리 절차가 필요하다.

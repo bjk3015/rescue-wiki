@@ -47,8 +47,13 @@ async function fileBytes(bucket: R2Bucket, asset: FileInput) {
     await object?.body.cancel()
     throw new Error('수정본에 연결된 파일의 저장 상태를 확인하세요.')
   }
+  const checksum = object.checksums.toJSON().sha256
+  if (checksum && checksum !== asset.hash) {
+    await object.body.cancel()
+    throw new Error('수정본에 연결된 파일의 체크섬이 일치하지 않습니다.')
+  }
   const bytes = new Uint8Array(await object.arrayBuffer())
-  if (await sha256(bytes) !== asset.hash) throw new Error('수정본에 연결된 파일의 체크섬이 일치하지 않습니다.')
+  if (!checksum && await sha256(bytes) !== asset.hash) throw new Error('수정본에 연결된 파일의 체크섬이 일치하지 않습니다.')
   return bytes
 }
 
@@ -86,9 +91,9 @@ async function loadInputs(db: D1DatabaseSession, revision: string) {
     assets: assets.results as FileInput[], references }
 }
 
-async function renderFiles(print: PrintPage, env: Env, item: NonNullable<Awaited<ReturnType<typeof equipmentDetail>>>,
-  inputs: Awaited<ReturnType<typeof loadInputs>>, combinedId: string) {
-  const { assets, documents, references, specs, videos } = inputs
+async function preparePrint(env: Env, item: NonNullable<Awaited<ReturnType<typeof equipmentDetail>>>,
+  inputs: Awaited<ReturnType<typeof loadInputs>>) {
+  const { assets, documents } = inputs
   const assetMap = new Map(assets.map((asset) => [asset.id, asset]))
   const photos = assets.filter(({ kind }) => kind === 'cover' || kind === 'inline_image')
   if (photos.reduce((sum, photo) => sum + photo.size, 0) > maxImageBytes) throw new Error('대표사진과 본문 사진의 합계가 12 MiB를 초과했습니다.')
@@ -96,12 +101,28 @@ async function renderFiles(print: PrintPage, env: Env, item: NonNullable<Awaited
   if (uploadBytes >= maxMergeInput) throw new Error('통합할 업로드 PDF의 합계가 처리 한도인 24 MiB에 도달했습니다.')
   const images = new Map<string, string>()
   for (const image of photos) images.set(image.id, `data:${image.mime};base64,${base64(await fileBytes(env.FILES, image))}`)
-  const response = await env.ASSETS.fetch(new Request('https://assets.invalid/pdf-assets/print.woff2'))
+  const [response,logo] = await Promise.all([
+    env.ASSETS.fetch(new Request('https://assets.invalid/pdf-assets/print.woff2')),
+    env.ASSETS.fetch(new Request('https://assets.invalid/brand/rescue-wiki.png')),
+  ])
   if (!response.ok || !response.headers.get('Content-Type')?.includes('woff2')) throw new Error('한글 인쇄 글꼴을 찾을 수 없습니다.')
-  const logo = await env.ASSETS.fetch(new Request('https://assets.invalid/brand/rescue-wiki.png'))
   if (!logo.ok || !logo.headers.get('Content-Type')?.includes('image/png')) throw new Error('인쇄 로고를 찾을 수 없습니다.')
   const layout = printContext(item, env.PUBLIC_SITE_ORIGIN, base64(new Uint8Array(await response.arrayBuffer())),
     env.DEPLOYMENT_MODE === 'staging', base64(new Uint8Array(await logo.arrayBuffer())))
+  const originals = new Map<string,Uint8Array<ArrayBuffer>>()
+  for (const {uploadId} of documents) {
+    if (!uploadId || originals.has(uploadId)) continue
+    const asset = assetMap.get(uploadId)
+    if (!asset) throw new Error('업로드 PDF 연결을 확인하세요.')
+    originals.set(uploadId,await fileBytes(env.FILES,asset))
+  }
+  return {images,layout,originals,uploadBytes}
+}
+
+async function renderFiles(print: PrintPage, item: NonNullable<Awaited<ReturnType<typeof equipmentDetail>>>,
+  inputs: Awaited<ReturnType<typeof loadInputs>>, prepared: Awaited<ReturnType<typeof preparePrint>>, combinedId: string) {
+  const {documents,references,specs,videos} = inputs
+  const {images,layout,originals,uploadBytes} = prepared
   async function render(title: string, body: string) {
     const bytes = await print({ html: layout.template(title, body), footer: layout.footer })
     return bytes
@@ -127,10 +148,10 @@ async function renderFiles(print: PrintPage, env: Env, item: NonNullable<Awaited
     if (rows.length) continuous.push(`<h2>${contentLabels[section as keyof typeof contentLabels]}</h2>`)
     for (const entry of rows) {
       if (entry.uploadId) {
-        const asset = assetMap.get(entry.uploadId)
-        if (!asset) throw new Error('업로드 PDF 연결을 확인하세요.')
+        const original = originals.get(entry.uploadId)
+        if (!original) throw new Error('업로드 PDF 연결을 확인하세요.')
         continuous.push(`<div class="source"><h3>${escapeHtml(entry.title)}</h3>${metadata(entry)}<p>원본 PDF는 통합본 끝의 첨부 자료에서 확인할 수 있습니다.</p></div>`)
-        parts.push({ bytes: await fileBytes(env.FILES, asset) })
+        parts.push({ bytes: original })
         continue
       }
       const document: ContentNode = JSON.parse(entry.document ?? 'null')
@@ -263,9 +284,10 @@ export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
       try {
         // Read again after reserving the version and its reference snapshot.
         const inputs = await loadInputs(db, item.revisionId)
-        await checkObjects(env.FILES, inputs.assets)
+        if (inputs.assets.some(asset=>asset.state!=='approved')) throw new Error('공개 승인된 파일을 확인하세요.')
+        const prepared = await preparePrint(env,item,inputs)
         const combinedId = await db.prepare(`SELECT id FROM content_items WHERE revision_id=? AND section='combined'`).bind(item.revisionId).first<string>('id') ?? crypto.randomUUID()
-        const generated = await withPrinter(env.BROWSER, (print) => renderFiles(print, env, item, inputs, combinedId), (ms) => { browserMs = ms })
+        const generated = await withPrinter(env.BROWSER, (print) => renderFiles(print,item,inputs,prepared,combinedId), (ms) => { browserMs = ms })
         if (await completeGeneration(db, env, item, jobId, combinedId, generated, browserMs)) {
           console.info('pdf_generation_ready', {jobId, elapsedMs:Date.now()-now, browserMs, files:generated.length})
           return status(db, id, expected)

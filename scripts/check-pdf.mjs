@@ -198,6 +198,16 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
     await api(`/api/files/${file.id}`, 404, { auth: false, headers: { Range: 'bytes=0-7' } })
   }
   assert.equal((await change(base + '/pdf', 200, expected)).id, review.id)
+  const versionSql = env.DB.prepare('UPDATE pdf_generation_jobs SET layout_version=? WHERE id=?')
+  assert.equal(await env.DB.prepare('SELECT layout_version FROM pdf_generation_jobs WHERE id=?').bind(review.id).first('layout_version'),2)
+  await versionSql.bind(1,review.id).run()
+  try {
+    assert.equal(await get(base + '/pdf'),null)
+    await change(base + '/publish',409,{...expected,reviewId:review.id})
+    await api(base + '/files/' + combined.id)
+  } finally {
+    await versionSql.bind(2,review.id).run()
+  }
   await get(base + '/preview?review=' + review.id)
   await ui.waitForSelector('.publishing-review')
   await ui.$eval('.publishing-panel', (node) => node.scrollIntoView({ block: 'center' }))

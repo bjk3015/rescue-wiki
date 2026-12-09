@@ -6,16 +6,17 @@ export function FileInput({ kind, onUpload, disabled = false }: {
   kind: UploadKind; onUpload: (file: File) => Promise<void>; disabled?: boolean
 }) {
   const [file, setFile] = useState<File>()
+  const [preparedPhoto,setPreparedPhoto] = useState<File>()
   const [preview, setPreview] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const pdf = kind === 'uploaded_pdf'
   useEffect(() => {
-    if (!file || pdf || !['image/png', 'image/jpeg', 'image/webp', 'image/bmp', 'image/gif'].includes(file.type)) return
-    const url = URL.createObjectURL(file)
+    if (!preparedPhoto) return
+    const url = URL.createObjectURL(preparedPhoto)
     setPreview(url)
     return () => URL.revokeObjectURL(url)
-  }, [file, pdf])
+  }, [preparedPhoto])
   async function upload() {
     if (!file) return
     const maxMiB = 25
@@ -26,10 +27,12 @@ export function FileInput({ kind, onUpload, disabled = false }: {
     setBusy(true)
     setMessage(pdf ? '업로드 중…' : '사진 확인 및 변환 중…')
     try {
-      const prepared = pdf ? file : await preparePhoto(file)
+      const prepared = pdf ? file : preparedPhoto ?? await preparePhoto(file)
+      if (!pdf) setPreparedPhoto(prepared)
       setMessage('업로드 중…')
       await onUpload(prepared)
       setFile(undefined)
+      setPreparedPhoto(undefined)
       setPreview('')
       setMessage(pdf ? '업로드 완료' : '사진 업로드 및 연결 완료. 저장 상태를 확인하세요.')
     } catch (error) {
@@ -42,7 +45,7 @@ export function FileInput({ kind, onUpload, disabled = false }: {
   return <div className="content-file-input">
     <label>{label}<input type="file" accept={pdf ? '.pdf,application/pdf' : 'image/*,.heic,.heif'}
       disabled={disabled || busy} onChange={(event) => {
-        setFile(event.target.files?.[0]); setPreview(''); setMessage(''); event.target.value = ''
+        setFile(event.target.files?.[0]); setPreparedPhoto(undefined); setPreview(''); setMessage(''); event.target.value = ''
       }} /></label>
     {file && <><p className="muted">{file.name}</p>
       {preview && <img src={preview} alt="업로드 전 미리보기" />}

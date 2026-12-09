@@ -1,4 +1,4 @@
-/* global document */
+/* global document, structuredClone */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import process from 'node:process'
@@ -82,6 +82,21 @@ test('운영 편의 기능과 격리 백업 복원', {timeout:140000}, async t =
   const file = join(temp,'snapshot.json')
   await writeFile(file,JSON.stringify(archive))
   assert.equal((await restoreBackup(file)).target,'격리된 임시 D1·R2')
+  assert.equal((await restoreBackup(file,true)).verified,true)
+  const legacySix = structuredClone(archive)
+  legacySix.schema=6
+  for (const table of ['asset_removals','insight_publications','insight_revisions']) delete legacySix.tables[table]
+  legacySix.tables.insight_posts.push({id:'legacy-post',category_id:'field',title:'이전 인사이트',
+    document:JSON.stringify({type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'기존 게시 내용'}]}]}),
+    plain_text:'기존 게시 내용',state:'published',pinned:0,views:4,version:3,
+    created_at:'2026-12-01 00:00:00',updated_at:'2026-12-01 00:00:00',published_at:'2026-12-01 00:00:00'})
+  await writeFile(file,JSON.stringify(legacySix))
+  assert.equal((await restoreBackup(file,true)).verified,true)
+  const legacyFive=structuredClone(legacySix)
+  legacyFive.schema=5
+  for (const table of Object.keys(legacyFive.tables).filter(table=>table.startsWith('insight_'))) delete legacyFive.tables[table]
+  for (const job of legacyFive.tables.pdf_generation_jobs) delete job.layout_version
+  await writeFile(file,JSON.stringify(legacyFive))
   assert.equal((await restoreBackup(file,true)).verified,true)
   await writeFile(file,JSON.stringify({...archive,schema:1}))
   await assert.rejects(restoreBackup(file),/버전/)

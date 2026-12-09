@@ -1,4 +1,4 @@
-import { uploadQuota, type UsageEnv } from './usage'
+import { quotaParams, uploadQuota, uploadQuotaGuard, type UsageEnv } from './usage'
 import { decode as decodeJpeg } from 'jpeg-js'
 import { decode as decodePng } from 'fast-png'
 import { checkedPdf, maxUploadPdfBytes } from './pdf-validation'
@@ -135,7 +135,6 @@ export async function uploadAsset(db: D1DatabaseSession, bucket: R2Bucket, reque
   const format = formats[mime]
   const bytes = await readBytes(request, format.limit)
   if (!bytes) return problem(413, '파일 크기 제한을 초과했습니다. 사진은 10 MiB, PDF는 25 MiB까지 등록할 수 있습니다.')
-  if (!await uploadQuota(db,usageEnv,bytes.length)) return problem(413,'관리자가 설정한 신규 업로드 한도에 도달했습니다.')
   if (!await verifyUpload(bytes, mime)) return problem(422, '파일 내용을 읽을 수 없거나 페이지·해상도 한도를 초과했습니다. 능동 동작과 첨부 파일이 있는 PDF는 등록할 수 없습니다.')
   const asset = crypto.randomUUID()
   const key = `equipment/${id}/${paths[kind]}/${asset}.${format.ext}`
@@ -143,11 +142,12 @@ export async function uploadAsset(db: D1DatabaseSession, bucket: R2Bucket, reque
   const guard = [item.revisionId, item.editVersion, id]
   const [insert] = await db.batch([
     db.prepare(`INSERT INTO assets(id,kind,object_key,original_name,media_type,size_bytes,sha256)
-      SELECT ?,?,?,?,?,?,? WHERE ${revisionGuard}`).bind(asset, kind, key, name, mime, bytes.length, hash, ...guard),
+      SELECT ?,?,?,?,?,?,? WHERE ${revisionGuard} AND ${uploadQuotaGuard}`).bind(asset, kind, key, name, mime, bytes.length, hash, ...guard, ...quotaParams(usageEnv,bytes.length)),
     db.prepare(`INSERT INTO equipment_assets(asset_id,equipment_id,cleanup_candidate_at)
       SELECT id, ?, CURRENT_TIMESTAMP FROM assets WHERE id = ?`).bind(id, asset),
   ])
-  if (!insert.meta.changes) return problem(409, '업로드 중 수정본이 변경되었습니다.')
+  if (!insert.meta.changes) return await uploadQuota(db,usageEnv,bytes.length)
+    ? problem(409, '업로드 중 수정본이 변경되었습니다.') : problem(413,'관리자가 설정한 신규 업로드 한도에 도달했습니다.')
   try {
     await bucket.put(key, bytes, { sha256: hash, httpMetadata: { contentType: mime } })
   } catch {

@@ -13,8 +13,15 @@ export async function combinePdf(parts: PdfPart[]) {
   }
   const combined = await PDFDocument.create()
   const printedPages = new Set<number>()
+  const occurrences = new Map<Uint8Array,number>()
+  for (const {bytes} of parts) occurrences.set(bytes,(occurrences.get(bytes) ?? 0)+1)
+  const repeated = new Map<Uint8Array,PDFDocument>()
   for (const { bytes, printed } of parts) {
-    const source = await checkedPdf(bytes)
+    const source = repeated.get(bytes) ?? await checkedPdf(bytes)
+    const remaining = (occurrences.get(bytes) ?? 1)-1
+    if (remaining>0) repeated.set(bytes,source)
+    else repeated.delete(bytes)
+    occurrences.set(bytes,remaining)
     if (combined.getPageCount() + source.getPageCount() > maxPdfPages) throw new Error(`통합 PDF는 ${maxPdfPages}쪽까지 생성할 수 있습니다.`)
     if (printed) {
       const pages = await combined.copyPages(source, source.getPageIndices())

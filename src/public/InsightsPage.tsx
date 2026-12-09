@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { InsightCategory, InsightPost } from '../../shared/insights'
+import { referenceFile } from '../../shared/operations'
+import { pdfName } from '../../shared/pdf'
+import type { DocumentItem } from '../../shared/public-equipment'
+import { PdfDialog, type PdfResource } from '../pdf/PdfDialog'
 import { SafeDocument } from './SafeDocument'
 import { usePublicData } from './use-public-data'
 import { useTurnstile } from './VisitorTools'
@@ -36,7 +40,8 @@ function Suggestion({categories,siteKey}: {categories:InsightCategory[];siteKey:
 }
 
 function Detail({id}: {id:string}) {
-  const result = usePublicData<InsightPost>('/api/insights/' + id)
+  const result = usePublicData<Omit<InsightPost,'footnotes'> & {footnotes:DocumentItem['footnotes']}>('/api/insights/' + id)
+  const [pdf,setPdf] = useState<PdfResource>()
   const counted = useRef(false)
   const item = result.status === 'ready' ? result.data : undefined
   useEffect(() => {
@@ -50,7 +55,12 @@ function Detail({id}: {id:string}) {
     {result.status === 'error' || result.status === 'missing' ? <p role="alert">게시글을 불러올 수 없습니다.</p> : !item ? <p role="status">불러오는 중…</p> : <>
       <h1>{item.title}</h1>
       <p className="muted">{item.category} · 작성 {item.createdAt.slice(0,10)} · 조회 {item.views.toLocaleString('ko-KR')}</p>
-      <SafeDocument document={item.document} imageIds={item.imageIds ?? []} assetPath={asset => '/api/insights/' + id + '/files/' + asset} />
+      <SafeDocument document={item.document} imageIds={item.imageIds ?? []} assetPath={asset => '/api/insights/' + id + '/files/' + asset}
+        footnotes={item.footnotes} openReference={(referenceId,title)=>{
+          const note=item.footnotes.find(row=>row.referenceId===referenceId)
+          if (note?.version) setPdf({source:referenceFile(referenceId,note.version),title,name:pdfName(title),reference:true})
+        }} />
+      {pdf && <PdfDialog resource={pdf} close={()=>setPdf(undefined)} />}
     </>}
   </article>
 }

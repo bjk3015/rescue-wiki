@@ -55,9 +55,11 @@ async function inspectSql(file) {
     }
     const migrations = db.prepare('SELECT name FROM d1_migrations ORDER BY id').all().map(row => row.name)
     requireValue(migrations.length && migrations.every(name => /^\d+_[\w-]+\.sql$/.test(name)), 'D1 마이그레이션 기록이 없습니다.')
+    const cleanupFiles = tables.asset_removals
+      ? 'UNION ALL SELECT backup_key,size_bytes,sha256,media_type FROM asset_removals WHERE backup_key IS NOT NULL' : ''
     const files = db.prepare(`SELECT object_key AS key, size_bytes AS size, sha256, media_type AS contentType FROM assets
       WHERE access_state <> 'pending'
-      UNION ALL SELECT object_key,size_bytes,sha256,'application/json' FROM backup_runs ORDER BY key`).all()
+      UNION ALL SELECT object_key,size_bytes,sha256,'application/json' FROM backup_runs ${cleanupFiles} ORDER BY key`).all()
     const keys = new Set()
     for (const file of files) {
       requireValue(/^[\w.-]+(?:\/[\w.-]+)*$/.test(file.key) && !file.key.split('/').some(segment => segment === '.' || segment === '..')

@@ -10,18 +10,26 @@ export interface UsageEnv {
   UPLOAD_STORAGE_LIMIT_BYTES?: string
 }
 
-export async function uploadQuota(db: D1DatabaseSession, env: UsageEnv, bytes: number) {
+const storageLimit = (env:UsageEnv) => {
   const limit = Number(env.UPLOAD_STORAGE_LIMIT_BYTES)
-  if (!Number.isSafeInteger(limit) || limit <= 0) return true
-  const used = await db.prepare('SELECT coalesce(sum(size_bytes),0) AS bytes FROM assets').first<number>('bytes')
-  return used !== null && used + bytes <= limit
+  return Number.isSafeInteger(limit) && limit > 0 ? limit : 0
 }
 
-interface AnalyticsRow { sum?: Record<string,number>; dimensions?: Record<string,string>; max?: Record<string,number> }
+export const uploadQuotaGuard = `(? = 0 OR (SELECT coalesce(sum(size_bytes),0) FROM assets) <= ?)`
+export function quotaParams(env: UsageEnv, bytes: number): [number,number] {
+  const limit = storageLimit(env)
+  return [limit,limit-bytes]
+}
+
+export async function uploadQuota(db: D1DatabaseSession, env: UsageEnv, bytes: number) {
+  return Boolean(await db.prepare(`SELECT 1 WHERE ${uploadQuotaGuard}`).bind(...quotaParams(env,bytes)).first())
+}
+
+interface AnalyticsRow { sum?: Record<string,number>; dimensions?: Record<string,string>; max?: Record<string,number>; quantiles?: Record<string,number> }
 const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
 const day = 86_400_000
 
-async function analytics(env: UsageEnv, now: string) {
+export async function analytics(env: UsageEnv, now: string) {
   const token = env.CF_ANALYTICS_TOKEN
   const account = env.CF_ANALYTICS_ACCOUNT
   if (!token || !account || !/^[a-f0-9]{32}$/i.test(account)) return null
@@ -34,7 +42,9 @@ async function analytics(env: UsageEnv, now: string) {
         headers:{Authorization:'Bearer ' + token,'Content-Type':'application/json'},
         body:JSON.stringify({
           query:`query($account:string!${declarations}) { viewer { accounts(filter:{accountTag:$account}) { ${fields} } } }`,
-          variables:{account,...dates,script:env.CF_ANALYTICS_SCRIPT,database:env.CF_ANALYTICS_DATABASE,bucket:env.CF_ANALYTICS_BUCKET},
+          variables:Object.fromEntries(Object.entries({account,...dates,script:env.CF_ANALYTICS_SCRIPT,
+            database:env.CF_ANALYTICS_DATABASE,bucket:env.CF_ANALYTICS_BUCKET})
+            .filter(([key])=>key==='account' || declarations.includes('$'+key+':'))),
         }),
       })
       if (!response.ok) return null
@@ -44,9 +54,9 @@ async function analytics(env: UsageEnv, now: string) {
   }
   const daily = 'datetime_geq:$since,datetime_leq:$now'
   const month = 'datetime_geq:$month,datetime_leq:$now'
-  const workers = (filter: string) => `workersInvocationsAdaptive(limit:1,filter:{${daily}${filter}}) {sum{requests}}`
+  const workers = (filter: string) => `workersInvocationsAdaptive(limit:1,filter:{${daily},eventType:"fetch"${filter}}) {sum{requests} quantiles{cpuTimeP95} max{cpuTime memoryUsageBytes}}`
   const d1 = (filter: string) => `d1AnalyticsAdaptiveGroups(limit:1,filter:{date:$date${filter}}) {sum{rowsRead rowsWritten}}`
-  const r2 = (filter: string) => `r2OperationsAdaptiveGroups(limit:200,filter:{${month}${filter}}) {sum{requests} dimensions{actionType}}`
+  const r2 = (filter: string) => `r2OperationsAdaptiveGroups(limit:200,filter:{${month},storageClass:"Standard"${filter}}) {sum{requests} dimensions{actionType}}`
   const [w,d,b,r] = await Promise.all([
     query(', $since:Time!, $now:Time!' + (env.CF_ANALYTICS_SCRIPT ? ', $script:string!' : ''),
       `account:${workers('')} ${env.CF_ANALYTICS_SCRIPT ? 'site:' + workers(',scriptName:$script') : ''}`),
@@ -58,8 +68,8 @@ async function analytics(env: UsageEnv, now: string) {
       `account:${r2('')} ${env.CF_ANALYTICS_BUCKET ? 'site:' + r2(',bucketName:$bucket') : ''}`),
   ])
   const classA = new Set(['PutBucket','ListBuckets','ListObjects','ListObjectsV2','PutObject','CopyObject','CompleteMultipartUpload',
-    'CreateMultipartUpload','ListMultipartUploads','ListParts','UploadPart','UploadPartCopy','PutBucketCors','PutBucketLifecycleConfiguration','PutBucketEncryption'])
-  const classB = new Set(['HeadBucket','HeadObject','GetObject','GetBucketLocation','GetBucketCors','GetBucketLifecycleConfiguration','GetBucketEncryption'])
+    'CreateMultipartUpload','ListMultipartUploads','ListParts','UploadPart','UploadPartCopy','PutBucketCors','PutBucketLifecycleConfiguration','PutBucketEncryption','LifecycleStorageTierTransition'])
+  const classB = new Set(['HeadBucket','HeadObject','GetObject','GetBucketLocation','GetBucketCors','GetBucketLifecycleConfiguration','GetBucketEncryption','UsageSummary'])
   const free = new Set(['DeleteObject','DeleteObjects','AbortMultipartUpload','DeleteBucket','DeleteBucketCors','DeleteBucketLifecycle','DeleteBucketEncryption'])
   function operations(rows: AnalyticsRow[] | undefined) {
     if (!rows || rows.length >= 200) return [null,null]
@@ -77,7 +87,9 @@ async function analytics(env: UsageEnv, now: string) {
   }
   function scope(key: string) {
     const [classA,classB] = operations(r?.[key])
-    return {requests:number(w?.[key]?.[0]?.sum?.requests), rowsRead:number(d?.[key]?.[0]?.sum?.rowsRead),
+    const worker = w?.[key]?.[0]
+    return {requests:number(worker?.sum?.requests), cpuP95:number(worker?.quantiles?.cpuTimeP95),
+      cpuMax:number(worker?.max?.cpuTime), memoryMax:number(worker?.max?.memoryUsageBytes), rowsRead:number(d?.[key]?.[0]?.sum?.rowsRead),
       rowsWritten:number(d?.[key]?.[0]?.sum?.rowsWritten),classA,classB}
   }
   return {site:scope('site'),account:scope('account'),accountBrowserMs:number(b?.account?.[0]?.sum?.totalSessionDurationMs)}
@@ -101,7 +113,7 @@ const cache = new Map<string,{time:number;data:unknown}>()
 
 export async function usage(db: D1DatabaseSession, env: Env) {
   const now = Date.now()
-  const scope = [env.DEPLOYMENT_MODE,env.ADMIN_ORIGIN,env.CF_ANALYTICS_ACCOUNT,env.CF_ANALYTICS_DATABASE,env.CF_ANALYTICS_BUCKET].join('|')
+  const scope = [env.DEPLOYMENT_MODE,env.ADMIN_ORIGIN,env.CF_ANALYTICS_ACCOUNT,env.CF_ANALYTICS_SCRIPT,env.CF_ANALYTICS_DATABASE,env.CF_ANALYTICS_BUCKET].join('|')
   const stored = cache.get(scope)
   // Cache remote environments only. Each local test tenant has its own database.
   if (env.DEPLOYMENT_MODE !== 'local' && stored && now-stored.time < 300000) return json(stored.data)
@@ -115,10 +127,10 @@ export async function usage(db: D1DatabaseSession, env: Env) {
     inventory(env.FILES).catch(() => ({bytes:null,count:null})),
     analytics(env,new Date(now).toISOString()),
   ])
-  const limit = Number(env.UPLOAD_STORAGE_LIMIT_BYTES)
   const data = {updatedAt:new Date(now).toISOString(),environment:env.DEPLOYMENT_MODE ?? 'unknown',r2,d1Bytes:number(groups.meta.size_after),
     groups:groups.results,equipment:equipment.results,browserMs:browser,analytics:cloudflare,
-    uploadLimit:Number.isSafeInteger(limit) && limit>0 ? limit : null}
+    uploadLimit:storageLimit(env) || null,
+    accountId:env.CF_ANALYTICS_ACCOUNT && /^[a-f0-9]{32}$/i.test(env.CF_ANALYTICS_ACCOUNT) ? env.CF_ANALYTICS_ACCOUNT : null}
   if (env.DEPLOYMENT_MODE !== 'local') {
     if (cache.size >= 8) cache.clear()
     cache.set(scope,{time:now,data})

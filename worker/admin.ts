@@ -1,3 +1,4 @@
+import { assetRemoval } from './asset-removal'
 import { usage, type UsageEnv } from './usage'
 import { adminInsights } from './insights'
 import { adminBackup } from './backup'
@@ -47,6 +48,7 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
 
   const db = env.DB.withSession('first-primary')
   const path = url.pathname.replace(/\/$/, '')
+  if (/^\/api\/admin\/file-cleanup(?:\/|$)/.test(path)) return assetRemoval(db,env.FILES,request,url,path,identity.sub)
   if (/^\/api\/admin\/insights(?:\/|$)/.test(path)) return adminInsights(db,env,request,url,path)
   if (/^\/api\/admin\/references(?:\/|$)/.test(path)) return adminReferences(db, env.FILES, request, url, identity.sub, path.replace(/%3A/gi, ':'), env)
   if (/^\/api\/admin\/backup(?:\/|$)/.test(path)) return await adminBackup(db,env.FILES,request,path) ?? problem(404,'백업 경로를 찾을 수 없습니다.')

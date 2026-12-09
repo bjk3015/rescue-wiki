@@ -1,4 +1,4 @@
-import { uploadQuota, type UsageEnv } from './usage'
+import { quotaParams, uploadQuotaGuard, type UsageEnv } from './usage'
 import { problem, readJson } from './admin-data'
 import { readBytes } from './content-assets'
 import { serveFile, type StoredFile } from './file-response'
@@ -71,17 +71,18 @@ async function save(db: D1DatabaseSession, files: R2Bucket, request: Request, ur
     if (original.length > 255 || !/^[^/\\\p{Cc}]+\.pdf$/iu.test(original)) return problem(415, 'PDF 파일명을 확인하세요.')
     const bytes = await readBytes(request, maxUploadPdfBytes)
     if (!bytes) return problem(413, '참고자료 PDF는 25 MiB까지 등록할 수 있습니다.')
-    if (!await uploadQuota(db,usageEnv,bytes.length)) return problem(413,'관리자가 설정한 신규 업로드 한도에 도달했습니다.')
     try { await checkedPdf(bytes) } catch { return problem(422, 'PDF의 형식, 쪽수와 능동 콘텐츠를 확인하세요.') }
     asset = crypto.randomUUID()
     const key = `references/${referenceId}/${asset}.pdf`
     const hash = await sha256(bytes)
-    await db.batch([
+    const [reserved] = await db.batch([
       db.prepare(`INSERT INTO assets(id,kind,object_key,original_name,media_type,size_bytes,sha256)
-        VALUES (?,'reference_pdf',?,?,'application/pdf',?,?)`).bind(asset, key, original, bytes.length, hash),
+        SELECT ?,'reference_pdf',?,?,'application/pdf',?,? WHERE ${uploadQuotaGuard}`)
+        .bind(asset,key,original,bytes.length,hash,...quotaParams(usageEnv,bytes.length)),
       db.prepare(`INSERT INTO reference_asset_checks(asset_id,reference_id,cleanup_candidate_at)
-        VALUES (?,?,CURRENT_TIMESTAMP)`).bind(asset, referenceId),
+        SELECT id,?,CURRENT_TIMESTAMP FROM assets WHERE id=?`).bind(referenceId,asset),
     ])
+    if (!reserved.meta.changes) return problem(413,'관리자가 설정한 신규 업로드 한도에 도달했습니다.')
     const object = await files.put(key, bytes, { sha256: hash, httpMetadata: { contentType: 'application/pdf' } })
     if (object.size !== bytes.length || object.checksums.toJSON().sha256 !== hash) return problem(503, '파일 저장 결과를 확인할 수 없습니다.')
   } else if (!asset) return problem(415, 'PDF 파일을 선택하세요.')

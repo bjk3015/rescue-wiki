@@ -5,7 +5,7 @@ export const sections = {
 export const requestStates = { open: '접수', reviewing: '검토 중', resolved: '처리 완료', rejected: '반려' }
 export const requestKinds = { error: '정보 오류', correction: '정보 수정 요청' }
 export const defaultSettings = {
-  title: '소방 구조장비 정보 통합관리 시스템', intro: '', organization: '', footer: '',
+  title: '구조정보 공유 플랫폼', intro: '', organization: '', footer: '',
   copyright: '', corrections: true, view: 'cards', labelColumns: 3, labelSize: 32,
 }
 export type Settings = typeof defaultSettings

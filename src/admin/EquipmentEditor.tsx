@@ -232,8 +232,8 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
       {item && <div className="admin-wide content-row">
         <h3>대표사진</h3>
         <FileInput kind="cover" disabled={editingDisabled} onUpload={async (file) => changeContent({ coverId: await upload('cover', file) })} />
-        {content?.coverId && <button type="button" className="button button-quiet"
-          onClick={() => changeContent({ coverId: null })}>대표사진 연결 해제</button>}
+        {content?.coverId && <><img className="admin-cover-preview" src={assetUrl(item.id, content.coverId)} alt="연결된 대표사진" /><button type="button" className="button button-quiet"
+          onClick={() => changeContent({ coverId: null })}>대표사진 연결 해제</button></>}
       </div>}
       {!item && <div className="admin-wide admin-actions">
         <button className="button button-primary" disabled={saving || !canSave}>등록 및 임시저장</button>

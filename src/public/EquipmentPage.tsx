@@ -108,12 +108,14 @@ export function EquipmentArticle({ item, assetPath = filePath }: { item: Equipme
             jumpToSection()
           }}>{title}</a></li>)}</ol>
       </nav>
+      <div className="public-stack equipment-reading">
       {sections.map(([id, title]) => (
         <details key={id} className="card equipment-section-panel" id={id} open>
           <summary><h2>{title}</h2><ChevronDown size={18} aria-hidden="true" /></summary>
           <div className="section-content"><SectionContent section={id} item={item} assetPath={assetPath} readPdf={setPdf} /></div>
         </details>
       ))}
+      </div>
       {pdf && <PdfDialog resource={pdf} close={() => setPdf(undefined)} />}
     </article>
   )

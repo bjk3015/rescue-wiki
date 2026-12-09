@@ -1,3 +1,4 @@
+import { quotaParams, uploadQuota, uploadQuotaGuard, type UsageEnv } from './usage'
 import { decode as decodeJpeg } from 'jpeg-js'
 import { decode as decodePng } from 'fast-png'
 import { checkedPdf, maxUploadPdfBytes } from './pdf-validation'
@@ -95,7 +96,7 @@ async function validPng(bytes: Uint8Array<ArrayBuffer>) {
   return raster.width === width && raster.height === height
 }
 
-async function verify(bytes: Uint8Array<ArrayBuffer>, mime: keyof typeof formats) {
+export async function verifyUpload(bytes: Uint8Array<ArrayBuffer>, mime: keyof typeof formats) {
   try {
     if (mime === 'image/png') return await validPng(bytes)
     if (mime === 'image/jpeg') {
@@ -122,7 +123,7 @@ const revisionGuard = `EXISTS (SELECT 1 FROM equipment_revisions r JOIN equipmen
     (SELECT revision_id FROM equipment_publications WHERE equipment_id = e.id),
     (SELECT id FROM equipment_revisions WHERE equipment_id = e.id ORDER BY revision_no DESC LIMIT 1)))`
 
-export async function uploadAsset(db: D1DatabaseSession, bucket: R2Bucket, request: Request, id: string, params: URLSearchParams) {
+export async function uploadAsset(db: D1DatabaseSession, bucket: R2Bucket, request: Request, id: string, params: URLSearchParams, usageEnv: UsageEnv = {}) {
   const item = await expectedRevision(db, id, params)
   if (!item) return problem(409, '최신 수정본과 편집 버전을 확인하세요.')
   const kind = params.get('kind') as UploadKind
@@ -134,19 +135,24 @@ export async function uploadAsset(db: D1DatabaseSession, bucket: R2Bucket, reque
   const format = formats[mime]
   const bytes = await readBytes(request, format.limit)
   if (!bytes) return problem(413, '파일 크기 제한을 초과했습니다. 사진은 10 MiB, PDF는 25 MiB까지 등록할 수 있습니다.')
-  if (!await verify(bytes, mime)) return problem(422, '파일 내용을 읽을 수 없거나 페이지·해상도 한도를 초과했습니다. 능동 동작과 첨부 파일이 있는 PDF는 등록할 수 없습니다.')
+  if (!await verifyUpload(bytes, mime)) return problem(422, '파일 내용을 읽을 수 없거나 페이지·해상도 한도를 초과했습니다. 능동 동작과 첨부 파일이 있는 PDF는 등록할 수 없습니다.')
   const asset = crypto.randomUUID()
   const key = `equipment/${id}/${paths[kind]}/${asset}.${format.ext}`
   const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((byte) => byte.toString(16).padStart(2, '0')).join('')
   const guard = [item.revisionId, item.editVersion, id]
   const [insert] = await db.batch([
     db.prepare(`INSERT INTO assets(id,kind,object_key,original_name,media_type,size_bytes,sha256)
-      SELECT ?,?,?,?,?,?,? WHERE ${revisionGuard}`).bind(asset, kind, key, name, mime, bytes.length, hash, ...guard),
+      SELECT ?,?,?,?,?,?,? WHERE ${revisionGuard} AND ${uploadQuotaGuard}`).bind(asset, kind, key, name, mime, bytes.length, hash, ...guard, ...quotaParams(usageEnv,bytes.length)),
     db.prepare(`INSERT INTO equipment_assets(asset_id,equipment_id,cleanup_candidate_at)
       SELECT id, ?, CURRENT_TIMESTAMP FROM assets WHERE id = ?`).bind(id, asset),
   ])
-  if (!insert.meta.changes) return problem(409, '업로드 중 수정본이 변경되었습니다.')
-  await bucket.put(key, bytes, { sha256: hash, httpMetadata: { contentType: mime } })
+  if (!insert.meta.changes) return await uploadQuota(db,usageEnv,bytes.length)
+    ? problem(409, '업로드 중 수정본이 변경되었습니다.') : problem(413,'관리자가 설정한 신규 업로드 한도에 도달했습니다.')
+  try {
+    await bucket.put(key, bytes, { sha256: hash, httpMetadata: { contentType: mime } })
+  } catch {
+    return problem(503, '파일 저장소에 기록하지 못했습니다. 잠시 뒤 다시 시도하세요.')
+  }
   const [ready] = await db.batch([
     db.prepare(`UPDATE assets SET access_state = 'private' WHERE id = ? AND ${revisionGuard}`).bind(asset, ...guard),
     db.prepare(`UPDATE equipment_assets SET verified_at = CURRENT_TIMESTAMP, cleanup_candidate_at = NULL
@@ -172,9 +178,10 @@ export async function approveAsset(db: D1DatabaseSession, bucket: R2Bucket, id: 
 
 export async function listAssets(db: D1DatabaseSession, params: URLSearchParams) {
   const id = params.get('equipment') ?? ''
+  const scope = params.get('scope') ?? ''
   const offset = Math.max(0, Math.min(1_000_000, Number(params.get('offset')) || 0))
-  const items = await db.prepare(`WITH owners AS (
-    SELECT asset_id, equipment_id, verified_at FROM equipment_assets WHERE cleanup_candidate_at IS NULL
+  const items = await db.prepare(`WITH originals AS (
+    SELECT asset_id, equipment_id, verified_at FROM equipment_assets
     UNION
     SELECT cover_asset_id, equipment_id, NULL FROM equipment_revisions WHERE cover_asset_id IS NOT NULL
       AND cover_asset_id NOT IN (SELECT asset_id FROM equipment_assets)
@@ -182,25 +189,46 @@ export async function listAssets(db: D1DatabaseSession, params: URLSearchParams)
     SELECT c.uploaded_asset_id, r.equipment_id, NULL FROM content_items c JOIN equipment_revisions r ON r.id = c.revision_id
       WHERE c.uploaded_asset_id IS NOT NULL AND c.uploaded_asset_id NOT IN (SELECT asset_id FROM equipment_assets)
     UNION
+    SELECT i.asset_id, r.equipment_id, NULL FROM content_images i JOIN content_items c ON c.id = i.content_id
+      JOIN equipment_revisions r ON r.id = c.revision_id WHERE i.asset_id NOT IN (SELECT asset_id FROM equipment_assets)
+  ), owners AS (
+    SELECT * FROM originals
+    UNION
     SELECT c.generated_asset_id, r.equipment_id, NULL FROM content_items c JOIN equipment_revisions r ON r.id = c.revision_id
       WHERE c.generated_asset_id IS NOT NULL
     UNION
-    SELECT i.asset_id, r.equipment_id, NULL FROM content_images i JOIN content_items c ON c.id = i.content_id
-      JOIN equipment_revisions r ON r.id = c.revision_id WHERE i.asset_id NOT IN (SELECT asset_id FROM equipment_assets)
-  ) SELECT a.id, a.kind, a.original_name AS name, a.size_bytes AS size, a.access_state AS state,
+    SELECT f.asset_id, r.equipment_id, NULL FROM pdf_generated_files f JOIN pdf_generation_jobs j ON j.id=f.job_id
+      JOIN equipment_revisions r ON r.id=j.revision_id
+  ), links AS (
+    SELECT id AS revision_id, cover_asset_id AS asset_id FROM equipment_revisions WHERE cover_asset_id IS NOT NULL
+    UNION SELECT revision_id, uploaded_asset_id FROM content_items WHERE uploaded_asset_id IS NOT NULL
+    UNION SELECT revision_id, generated_asset_id FROM content_items WHERE generated_asset_id IS NOT NULL
+    UNION SELECT c.revision_id,i.asset_id FROM content_images i JOIN content_items c ON c.id=i.content_id
+  ), listing AS (
+    SELECT a.id, a.kind, a.original_name AS name, a.size_bytes AS size, a.access_state AS state,
     e.id AS equipmentId, r.name AS equipmentName, r.id AS revisionId, r.edit_version AS editVersion,
     o.verified_at IS NOT NULL AS verified, EXISTS (
-      SELECT r.cover_asset_id WHERE r.cover_asset_id = a.id UNION
-      SELECT id FROM content_items WHERE revision_id = r.id AND (uploaded_asset_id = a.id OR generated_asset_id = a.id) UNION
-      SELECT i.content_id FROM content_images i JOIN content_items c ON c.id = i.content_id
-        WHERE c.revision_id = r.id AND i.asset_id = a.id
-    ) AS linked
+      SELECT 1 FROM links l WHERE l.asset_id=a.id AND l.revision_id=r.id
+    ) AS linked,
+    CASE WHEN a.access_state='pending' THEN 'cleanup'
+      WHEN EXISTS (SELECT 1 FROM links l JOIN equipment_publications p ON p.revision_id=l.revision_id
+        WHERE l.asset_id=a.id AND p.equipment_id=e.id) THEN 'published'
+      WHEN EXISTS (SELECT 1 FROM links l WHERE l.asset_id=a.id AND l.revision_id=r.id) THEN 'working'
+      WHEN EXISTS (SELECT 1 FROM links l JOIN equipment_revisions rr ON rr.id=l.revision_id
+        WHERE l.asset_id=a.id AND rr.equipment_id=e.id) THEN 'history'
+      WHEN EXISTS (SELECT 1 FROM pdf_generated_files f JOIN pdf_generation_jobs j ON j.id=f.job_id
+        WHERE f.asset_id=a.id AND j.state='ready') THEN 'history'
+      WHEN a.kind='generated_pdf' THEN 'cleanup'
+      ELSE 'unused' END AS lifecycle, a.created_at
     FROM owners o JOIN assets a ON a.id = o.asset_id JOIN equipment e ON e.id = o.equipment_id
     JOIN equipment_revisions r ON r.id = coalesce(
       (SELECT id FROM equipment_revisions WHERE equipment_id = e.id AND sealed_at IS NULL),
       (SELECT revision_id FROM equipment_publications WHERE equipment_id = e.id),
       (SELECT id FROM equipment_revisions WHERE equipment_id = e.id ORDER BY revision_no DESC LIMIT 1))
-    WHERE e.deleted_at IS NULL AND (?1 = '' OR e.id = ?1) AND a.access_state IN ('private','approved','revoked')
-    ORDER BY a.created_at DESC, a.id, e.id LIMIT 51 OFFSET ?2`).bind(id, Math.trunc(offset)).all()
-  return json({ items: items.results.slice(0, 50), more: items.results.length > 50 })
+    WHERE e.deleted_at IS NULL AND (?1 = '' OR e.id = ?1)
+    ) SELECT *, count(*) OVER() AS total, sum(size) OVER() AS totalBytes FROM listing
+    WHERE (?3='' AND lifecycle<>'cleanup') OR (?3='current' AND lifecycle IN ('published','working'))
+      OR (?3='originals' AND kind='uploaded_pdf' AND lifecycle<>'cleanup') OR lifecycle=?3
+    ORDER BY created_at DESC, id, equipmentId LIMIT 51 OFFSET ?2`).bind(id, Math.trunc(offset), scope).all<{total:number;totalBytes:number}>()
+  return json({ items: items.results.slice(0, 50), more: items.results.length > 50, total:items.results[0]?.total ?? 0, totalBytes:items.results[0]?.totalBytes ?? 0 })
 }

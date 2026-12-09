@@ -164,7 +164,7 @@ function QrLabels({rows,settings}:{rows:QrRow[];settings:Settings}) {
     </section>)}</div>
     <div className="operations-label-sheet" style={{gridTemplateColumns:`repeat(${columns},minmax(0,1fr))`}}>
       {rows.filter(row => selected.includes(row.id)).map(row => <section className="operations-label" key={row.id}>
-        <strong>TOOL · 구조위키</strong><p>{row.name}</p><p>{[row.manufacturer,row.model].filter(Boolean).join(' · ')}</p>
+        <strong>구조위키</strong><p>{row.name}</p><p>{[row.manufacturer,row.model].filter(Boolean).join(' · ')}</p>
         <img src={qrImage(row.url)} style={{width:`${size}mm`}} alt="장비 QR코드"/>
         {(row.test || !row.published) && <strong>검증용 또는 비공개</strong>}
       </section>)}

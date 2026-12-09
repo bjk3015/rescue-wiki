@@ -42,11 +42,11 @@ const Indent = Extension.create({
   }],
 })
 
-function imageExtension(id: string) {
+function imageExtension(imagePath: (id: string) => string) {
   return Node.create({
     name: 'image', group: 'block', atom: true, draggable: true,
     addAttributes: () => ({ assetId: { default: null }, alt: { default: '' } }),
-    renderHTML: ({ node }) => ['img', { src: assetUrl(id, String(node.attrs.assetId)), alt: node.attrs.alt }],
+    renderHTML: ({ node }) => ['img', { src: imagePath(String(node.attrs.assetId)), alt: node.attrs.alt }],
   })
 }
 
@@ -67,9 +67,9 @@ function moveBlock(editor: Editor, direction: number) {
   }).run()
 }
 
-export function DocumentEditor({ id, value, footnotes, onChange, upload, disabled }: {
+export function DocumentEditor({ id, value, footnotes, onChange, upload, disabled, imagePath = (asset) => assetUrl(id, asset), allowFootnotes = true }: {
   id: string; value: ContentNode | null; footnotes: FootnoteLink[]; onChange: (document: ContentNode, footnotes: FootnoteLink[]) => void
-  upload: (kind: UploadKind, file: File) => Promise<string>; disabled: boolean
+  upload: (kind: UploadKind, file: File) => Promise<string>; disabled: boolean; imagePath?: (id: string) => string; allowFootnotes?: boolean
 }) {
   const [message, setMessage] = useState('')
   const [alt, setAlt] = useState('')
@@ -87,7 +87,7 @@ export function DocumentEditor({ id, value, footnotes, onChange, upload, disable
     extensions: [
       StarterKit.configure({ link: { openOnClick: false, autolink: false, linkOnPaste: false } }),
       TextStyle, Color, Highlight.configure({ multicolor: true }), TextAlign.configure({ types: ['heading', 'paragraph'] }),
-      TableKit.configure({ table: { resizable: false } }), Footnote, Indent, imageExtension(id),
+      TableKit.configure({ table: { resizable: false } }), Footnote, Indent, imageExtension(imagePath),
     ],
     content: value ?? emptyDocument,
     // A failed schema check leaves the stored original available for preview.
@@ -168,10 +168,11 @@ export function DocumentEditor({ id, value, footnotes, onChange, upload, disable
           const assetId = await upload('inline_image', file)
           const { $from } = editor.state.selection
           const afterBlock = $from.depth > 0 ? $from.after(1) : $from.pos
-          chain().insertContentAt(afterBlock, { type: 'image', attrs: { assetId, alt } }).run()
+          if (!chain().insertContentAt(afterBlock, { type: 'image', attrs: { assetId, alt } }).run())
+            throw new Error('사진을 본문에 연결할 수 없습니다. 본문 위치를 선택하고 다시 시도하세요.')
         }} />
       </div>
-      <button type="button" className="button button-quiet" aria-expanded={referenceEditor} onClick={() => setReferenceEditor(!referenceEditor)}>각주 삽입·편집</button>
+      {allowFootnotes && <button type="button" className="button button-quiet" aria-expanded={referenceEditor} onClick={() => setReferenceEditor(!referenceEditor)}>각주 삽입·편집</button>}
       {referenceEditor && <ReferencePicker value={value} footnotes={footnotes} apply={(referenceId, anchor) => {
         const document = editor.getJSON() as ContentNode
         if (anchor) {

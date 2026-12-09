@@ -1,3 +1,4 @@
+import { quotaParams, uploadQuotaGuard, type UsageEnv } from './usage'
 import { problem, readJson } from './admin-data'
 import { readBytes } from './content-assets'
 import { serveFile, type StoredFile } from './file-response'
@@ -43,7 +44,7 @@ async function detail(db: D1DatabaseSession, id: string) {
   return versions.results.length ? json({ versions: versions.results, equipment: equipment.results }) : missing()
 }
 
-async function save(db: D1DatabaseSession, files: R2Bucket, request: Request, url: URL, editor: string, id?: string) {
+async function save(db: D1DatabaseSession, files: R2Bucket, request: Request, url: URL, editor: string, id: string | undefined, usageEnv: UsageEnv) {
   let fields = url.searchParams
   const header = request.headers.get('X-Rescue-Reference')
   if (header) {
@@ -74,12 +75,14 @@ async function save(db: D1DatabaseSession, files: R2Bucket, request: Request, ur
     asset = crypto.randomUUID()
     const key = `references/${referenceId}/${asset}.pdf`
     const hash = await sha256(bytes)
-    await db.batch([
+    const [reserved] = await db.batch([
       db.prepare(`INSERT INTO assets(id,kind,object_key,original_name,media_type,size_bytes,sha256)
-        VALUES (?,'reference_pdf',?,?,'application/pdf',?,?)`).bind(asset, key, original, bytes.length, hash),
+        SELECT ?,'reference_pdf',?,?,'application/pdf',?,? WHERE ${uploadQuotaGuard}`)
+        .bind(asset,key,original,bytes.length,hash,...quotaParams(usageEnv,bytes.length)),
       db.prepare(`INSERT INTO reference_asset_checks(asset_id,reference_id,cleanup_candidate_at)
-        VALUES (?,?,CURRENT_TIMESTAMP)`).bind(asset, referenceId),
+        SELECT id,?,CURRENT_TIMESTAMP FROM assets WHERE id=?`).bind(referenceId,asset),
     ])
+    if (!reserved.meta.changes) return problem(413,'관리자가 설정한 신규 업로드 한도에 도달했습니다.')
     const object = await files.put(key, bytes, { sha256: hash, httpMetadata: { contentType: 'application/pdf' } })
     if (object.size !== bytes.length || object.checksums.toJSON().sha256 !== hash) return problem(503, '파일 저장 결과를 확인할 수 없습니다.')
   } else if (!asset) return problem(415, 'PDF 파일을 선택하세요.')
@@ -128,7 +131,7 @@ async function approve(db: D1DatabaseSession, files: R2Bucket, request: Request,
   return result.meta.changes ? json({ ok: true }) : conflict()
 }
 
-export async function adminReferences(db: D1DatabaseSession, files: R2Bucket, request: Request, url: URL, editor: string, path: string) {
+export async function adminReferences(db: D1DatabaseSession, files: R2Bucket, request: Request, url: URL, editor: string, path: string, usageEnv: UsageEnv = {}) {
   const match = /^\/api\/admin\/references(?:\/([\w:-]+)(?:\/(approve|files)(?:\/([\w:-]+))?)?)?$/.exec(path)
   if (!match) return missing()
   const [, id, action, version] = match
@@ -142,7 +145,7 @@ export async function adminReferences(db: D1DatabaseSession, files: R2Bucket, re
   if (action === 'approve' && !version && method === 'POST') return approve(db, files, request, id)
   if (action) return missing()
   if (method === 'GET') return id ? detail(db, id) : search(db, url)
-  if ((!id && method === 'POST') || (id && method === 'PUT')) return save(db, files, request, url, editor, id)
+  if ((!id && method === 'POST') || (id && method === 'PUT')) return save(db, files, request, url, editor, id, usageEnv)
   return problem(405, '지원하지 않는 요청 방식입니다.')
 }
 

@@ -7,10 +7,21 @@ const [width, height] = PageSizes.A4
 export interface PdfPart { bytes: Uint8Array; printed?: boolean }
 
 export async function combinePdf(parts: PdfPart[]) {
+  if (parts.length === 1 && parts[0].printed) {
+    const source = await checkedPdf(parts[0].bytes)
+    return {bytes:await numberPages(source), pages:source.getPageCount()}
+  }
   const combined = await PDFDocument.create()
   const printedPages = new Set<number>()
+  const occurrences = new Map<Uint8Array,number>()
+  for (const {bytes} of parts) occurrences.set(bytes,(occurrences.get(bytes) ?? 0)+1)
+  const repeated = new Map<Uint8Array,PDFDocument>()
   for (const { bytes, printed } of parts) {
-    const source = await checkedPdf(bytes)
+    const source = repeated.get(bytes) ?? await checkedPdf(bytes)
+    const remaining = (occurrences.get(bytes) ?? 1)-1
+    if (remaining>0) repeated.set(bytes,source)
+    else repeated.delete(bytes)
+    occurrences.set(bytes,remaining)
     if (combined.getPageCount() + source.getPageCount() > maxPdfPages) throw new Error(`통합 PDF는 ${maxPdfPages}쪽까지 생성할 수 있습니다.`)
     if (printed) {
       const pages = await combined.copyPages(source, source.getPageIndices())
@@ -41,7 +52,7 @@ export async function combinePdf(parts: PdfPart[]) {
         y: y + (rotation === 90 || rotation === 180 ? drawnHeight : 0), rotate: degrees(-rotation), xScale: scale, yScale: scale })
     }
   }
-  return numberPages(combined, printedPages)
+  return {bytes:await numberPages(combined, printedPages), pages:combined.getPageCount()}
 }
 
 export async function numberPages(document: PDFDocument, printedPages?: Set<number>) {

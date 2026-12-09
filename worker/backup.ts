@@ -15,8 +15,9 @@ export async function adminBackup(db:D1DatabaseSession,bucket:R2Bucket,request:R
     const tables = Object.fromEntries(backupTables.map((table,index) => [table,snapshot[index].results as BackupRow[]]))
     const manifest: BackupManifest = {version:backupVersion,schema:backupSchema,createdAt:new Date().toISOString(),tables,files:[]}
     let remaining = backupLimit - new TextEncoder().encode(JSON.stringify(manifest)).byteLength
-    for (const asset of tables.assets) {
-      if (asset.access_state === 'pending') continue
+    const stored: BackupRow[] = [...tables.assets.filter(asset=>asset.access_state !== 'pending'),
+      ...tables.asset_removals.filter(row=>row.backup_key).map(row=>({...row,object_key:row.backup_key}))]
+    for (const asset of stored) {
       const key = String(asset.object_key)
       const size = Number(asset.size_bytes)
       remaining -= Math.ceil(size / 3) * 4 + new TextEncoder().encode(key).length + 180

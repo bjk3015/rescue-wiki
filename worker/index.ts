@@ -1,3 +1,4 @@
+import { publicInsights } from './insights'
 import { pruneViewWindows, publicOperations, verifyChallenge, type ChallengeVerifier } from './operations'
 import { publicReference } from './references'
 import { adminHandler, adminPath, type Env } from './admin'
@@ -7,10 +8,17 @@ export function createWorker(admin = adminHandler(), verify: ChallengeVerifier =
   return {
     async scheduled(_controller, env) {
       await pruneViewWindows(env.DB)
+      await env.DB.prepare(`DELETE FROM insight_view_windows WHERE rowid IN (
+        SELECT rowid FROM insight_view_windows WHERE viewed_at < ? ORDER BY viewed_at LIMIT 5000
+      )`).bind(Math.floor(Date.now()/1000)-600).run()
     },
     async fetch(request, env) {
       const url = new URL(request.url)
       if (adminPath(url.pathname)) return admin(request, url, env)
+      if (/^\/api\/insights(?:\/|$)/.test(url.pathname)) {
+        try { return await publicInsights(request,url,env,verify) }
+        catch { return json({error:'게시판 요청을 처리할 수 없습니다.'},503) }
+      }
       if (url.pathname === '/api/settings' || /\/(view|corrections)$/.test(url.pathname) && url.pathname.startsWith('/api/equipment/')) {
         try { return await publicOperations(request, url, env, verify) }
         catch { return json({ error: '요청을 처리할 수 없습니다.' }, 503) }

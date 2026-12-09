@@ -1,9 +1,7 @@
-import { useSiteSettings } from './VisitorTools'
 import {
   ArrowUpRight, Binoculars, Droplets, Hammer, LayoutGrid, Mountain,
   Scissors, Shield, Weight, Wrench,
 } from 'lucide-react'
-import { HomeEquipment } from './EquipmentListings'
 import { SearchForm } from './SearchForm'
 import { equipmentCategories } from '../data/equipment-categories'
 import { categoryPath } from './public-paths'
@@ -20,12 +18,11 @@ const categoryIcons = {
 } satisfies Record<(typeof equipmentCategories)[number]['code'], typeof Wrench>
 
 export function HomePage() {
-  const settings = useSiteSettings()
   return (
     <>
       <section className="card hero" aria-labelledby="home-title">
-        <h1 id="home-title">구조위키</h1>
-        {settings.intro && <p>{settings.intro}</p>}
+        <h1 id="home-title">구조정보 공유 플랫폼</h1>
+        <p>현장에 필요한 구조장비와 전문지식을 한곳에서</p>
         <SearchForm />
       </section>
       <section className="categories" aria-labelledby="equipment-heading">
@@ -47,10 +44,10 @@ export function HomePage() {
           })}
         </ul>
       </section>
-      <section className="equipment-section" aria-labelledby="public-equipment-heading">
-        <h2 id="public-equipment-heading">공개 장비</h2>
-        <HomeEquipment />
-      </section>
+      <a className="card insight-banner" href="/insights">
+        <span><strong>구조 인사이트</strong><span>구조기술·현장 노하우·전문지식</span></span>
+        <ArrowUpRight aria-hidden="true" />
+      </a>
     </>
   )
 }

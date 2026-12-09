@@ -5,13 +5,6 @@ import type { AdminEquipment } from '../shared/admin-equipment'
 export const escapeHtml = (value: string | number | null) => String(value ?? '').replace(/[&<>"']/g,
   char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
 
-// The Hammer, Eye and KeyRound paths match the Lucide icons in SiteHeader.
-const logoIcons = [
-  '<path d="m15 12-9.373 9.373a1 1 0 0 1-3.001-3L12 9m6 6 4-4m-.5.5-1.914-1.914A2 2 0 0 1 19 8.172v-.344a2 2 0 0 0-.586-1.414l-1.657-1.657A6 6 0 0 0 12.516 3H9l1.243 1.243A6 6 0 0 1 12 8.485V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5"/>',
-  '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
-  '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5"/>',
-].map((icon) => `<svg viewBox="0 0 24 24" width="8" height="8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>`).join('')
-
 export const printCss = `
   @page { size: A4 portrait; }
   * { box-sizing: border-box; }
@@ -19,8 +12,7 @@ export const printCss = `
   body { margin: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   header { border-bottom: 2px solid #008275; padding: 0 0 5mm; margin-bottom: 7mm; break-inside: avoid; }
   .brand { display: flex; align-items: center; gap: 3mm; color: #006e64; font-size: 10pt; }
-  .logo { display: inline-grid; place-items: center; width: 11mm; height: 11mm; color: white; font-weight: 750; background: #008275; border: 1px solid white; outline: 1px solid #008275; }
-  .logo > span { display: flex; gap: .25mm; }
+  .logo { width: 11mm; height: 11mm; object-fit: contain; border-radius: 50%; }
   h1 { font-size: 22pt; margin: 4mm 0 1mm; } h2 { font-size: 16pt; color: #006e64; }
   h3 { font-size: 13pt; } h2, h3, h4, h5, h6 { break-after: avoid; }
   p, li { orphans: 3; widows: 3; } p { margin: 0 0 2.5mm; white-space: pre-wrap; }
@@ -41,7 +33,7 @@ export function base64(bytes: Uint8Array) {
   return btoa(binary)
 }
 
-export function printContext(item: AdminEquipment, service: string | undefined, font: string, staging: boolean) {
+export function printContext(item: AdminEquipment, service: string | undefined, font: string, staging: boolean, logo = '') {
   const address = equipmentAddress(service, item.slug)
   const test = address.test || staging
   const qr = encodeURIComponent(equipmentQrSvg(address.url))
@@ -54,7 +46,7 @@ export function printContext(item: AdminEquipment, service: string | undefined, 
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
     <title>${escapeHtml(`${item.name} · ${label}`)}</title>
     <style>@font-face{font-family:Pretendard;src:url(data:font/woff2;base64,${font}) format('woff2');font-weight:45 920}${printCss}</style>
-    <body><header><div class="brand"><span class="logo"><span aria-hidden="true">${logoIcons}</span>TOOL</span> 소방 구조장비 정보 통합관리 시스템</div>
+    <body><header><div class="brand">${logo ? `<img class="logo" src="data:image/png;base64,${logo}" alt="">` : ''} 구조위키 · 구조정보 공유 플랫폼</div>
     <h1>${escapeHtml(item.name)}</h1><p>${escapeHtml([item.manufacturer, item.model].filter(Boolean).join(' · '))}</p>
     <p class="metadata">${escapeHtml(label)} · 수정일 ${escapeHtml(date)}</p>
     ${test ? '<p class="test">검증용 QR 주소</p>' : ''}</header>${body}</body></html>`

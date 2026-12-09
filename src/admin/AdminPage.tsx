@@ -1,3 +1,5 @@
+import { UsagePanel } from './UsagePanel'
+import { InsightsAdmin } from './InsightsAdmin'
 import { BackupPage, HistoryPage, OperationsMetrics, QrPage, ReportsPage, SettingsPage, StatisticsPage, TrashPage } from './OperationsPages'
 import {
   Archive, BarChart3, ClipboardList, Files, Home, LayoutDashboard, LogOut, MessageSquareWarning, Plus, Settings,
@@ -13,6 +15,7 @@ import { MaterialsPage } from './MaterialsPage'
 import './admin.css'
 
 const menus = [
+  ['구조 인사이트', '/admin/insights', ClipboardList],
   ['대시보드', '/admin', LayoutDashboard],
   ['장비 관리', '/admin/equipment', ClipboardList],
   ['자료 관리', '/admin/materials', Files],
@@ -53,6 +56,7 @@ function Dashboard() {
   return <div className="admin-stack">
     <header className="admin-title"><h1>대시보드</h1>{newLink}</header>
     <OperationsMetrics />
+    <UsagePanel />
     {counts && result.data ? <>
       <dl className="admin-metrics">
         {([['전체 등록', counts.total], ['공개', counts.published], ['비공개', counts.private], ['수정 작업 중', counts.drafting]] as const)
@@ -197,6 +201,7 @@ export function AdminPage({ url }: { url: URL }) {
   const itemRoute = /^\/admin\/equipment\/([\w-]+)(\/preview)?$/.exec(path)
   let content
   if (path === '/admin') content = <Dashboard />
+  else if (path === '/admin/insights') content = <InsightsAdmin url={url} />
   else if (path === '/admin/equipment') content = <EquipmentList url={url} />
   else if (path === '/admin/equipment/new') content = <NewEquipment />
   else if (path === '/admin/materials') content = <MaterialsPage />

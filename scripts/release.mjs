@@ -8,6 +8,7 @@ import console from 'node:console'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const metadata = resolve(root, '.wrangler')
 const modes = ['staging', 'production']
+const optionalSecrets = ['CF_ANALYTICS_TOKEN']
 const secrets = ['ADMIN_EMAILS', 'TURNSTILE_SECRET', 'CORRECTION_RATE_SECRET', 'VIEW_RATE_SECRET']
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const hexId = /^[a-f0-9]{32}$/
@@ -53,6 +54,9 @@ export function prepareRelease(base, mode, entries) {
     '검증과 운영의 D1, 주소, Access 앱 및 Turnstile을 분리하세요.')
   }
 
+  requireValue(entry.uploadStorageLimitBytes === undefined ||
+    (Number.isSafeInteger(entry.uploadStorageLimitBytes) && entry.uploadStorageLimitBytes > 0),
+    '업로드 한도는 양의 정수 바이트 단위로 입력하세요.')
   const onWorkersDev = publicOrigin.hostname.endsWith('.workers.dev')
   return {
     ...defaults,
@@ -71,6 +75,11 @@ export function prepareRelease(base, mode, entries) {
       ACCESS_TEAM_DOMAIN: entry.accessTeam,
       ACCESS_AUD: entry.accessAudience,
       TURNSTILE_SITE_KEY: entry.turnstileSiteKey,
+      CF_ANALYTICS_ACCOUNT: entry.accountId,
+      CF_ANALYTICS_SCRIPT: profile.name,
+      CF_ANALYTICS_DATABASE: entry.databaseId,
+      CF_ANALYTICS_BUCKET: profile.r2_buckets[0].bucket_name,
+      ...(entry.uploadStorageLimitBytes === undefined ? {} : {UPLOAD_STORAGE_LIMIT_BYTES:String(entry.uploadStorageLimitBytes)}),
     },
   }
 }
@@ -169,7 +178,7 @@ async function release(action, mode, first, second, ...rest) {
   }
   requireValue(action === 'dry-run' ? !first && !second : first === confirmation,
     'plan 출력의 환경·Worker·D1 확인값이 필요합니다.')
-  requireValue(action === 'secret' ? secrets.includes(second) : !second, '허용된 비밀값 이름 또는 명령을 확인하세요.')
+  requireValue(action === 'secret' ? [...secrets,...optionalSecrets].includes(second) : !second, '허용된 비밀값 이름 또는 명령을 확인하세요.')
   await withConfig(config, async (path, directory) => {
     if (action === 'migrate') return wrangler(path, ['d1', 'migrations', 'apply', db.database_name, '--remote'])
     if (action === 'secret') return wrangler(path, ['secret', 'put', second])

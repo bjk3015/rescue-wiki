@@ -37,6 +37,7 @@ const linkedInputs = `SELECT cover_asset_id AS id FROM equipment_revisions WHERE
   UNION SELECT v.asset_id FROM public_reference_versions v JOIN revision_pdf_references n ON n.version_id=v.id WHERE n.revision_id=?1`
 const assetColumns = 'a.id, a.object_key AS key, a.size_bytes AS size, a.sha256 AS hash, a.media_type AS mime, a.access_state AS state, a.kind'
 const maxImageBytes = 12 * 1024 ** 2
+const layoutVersion = 2
 const maxMergeInput = 24 * 1024 ** 2
 const conflict = () => problem(409, '수정본, 현재 공개본 또는 참고자료가 변경되었습니다. 최신 저장본을 다시 검토하세요.')
 
@@ -46,8 +47,13 @@ async function fileBytes(bucket: R2Bucket, asset: FileInput) {
     await object?.body.cancel()
     throw new Error('수정본에 연결된 파일의 저장 상태를 확인하세요.')
   }
+  const checksum = object.checksums.toJSON().sha256
+  if (checksum && checksum !== asset.hash) {
+    await object.body.cancel()
+    throw new Error('수정본에 연결된 파일의 체크섬이 일치하지 않습니다.')
+  }
   const bytes = new Uint8Array(await object.arrayBuffer())
-  if (await sha256(bytes) !== asset.hash) throw new Error('수정본에 연결된 파일의 체크섬이 일치하지 않습니다.')
+  if (!checksum && await sha256(bytes) !== asset.hash) throw new Error('수정본에 연결된 파일의 체크섬이 일치하지 않습니다.')
   return bytes
 }
 
@@ -85,9 +91,9 @@ async function loadInputs(db: D1DatabaseSession, revision: string) {
     assets: assets.results as FileInput[], references }
 }
 
-async function renderFiles(print: PrintPage, env: Env, item: NonNullable<Awaited<ReturnType<typeof equipmentDetail>>>,
-  inputs: Awaited<ReturnType<typeof loadInputs>>, combinedId: string) {
-  const { assets, documents, references, specs, videos } = inputs
+async function preparePrint(env: Env, item: NonNullable<Awaited<ReturnType<typeof equipmentDetail>>>,
+  inputs: Awaited<ReturnType<typeof loadInputs>>) {
+  const { assets, documents } = inputs
   const assetMap = new Map(assets.map((asset) => [asset.id, asset]))
   const photos = assets.filter(({ kind }) => kind === 'cover' || kind === 'inline_image')
   if (photos.reduce((sum, photo) => sum + photo.size, 0) > maxImageBytes) throw new Error('대표사진과 본문 사진의 합계가 12 MiB를 초과했습니다.')
@@ -95,14 +101,30 @@ async function renderFiles(print: PrintPage, env: Env, item: NonNullable<Awaited
   if (uploadBytes >= maxMergeInput) throw new Error('통합할 업로드 PDF의 합계가 처리 한도인 24 MiB에 도달했습니다.')
   const images = new Map<string, string>()
   for (const image of photos) images.set(image.id, `data:${image.mime};base64,${base64(await fileBytes(env.FILES, image))}`)
-  const response = await env.ASSETS.fetch(new Request('https://assets.invalid/pdf-assets/print.woff2'))
+  const [response,logo] = await Promise.all([
+    env.ASSETS.fetch(new Request('https://assets.invalid/pdf-assets/print.woff2')),
+    env.ASSETS.fetch(new Request('https://assets.invalid/brand/rescue-wiki.png')),
+  ])
   if (!response.ok || !response.headers.get('Content-Type')?.includes('woff2')) throw new Error('한글 인쇄 글꼴을 찾을 수 없습니다.')
-  const layout = printContext(item, env.PUBLIC_SITE_ORIGIN, base64(new Uint8Array(await response.arrayBuffer())), env.DEPLOYMENT_MODE === 'staging')
-  let inputSize = uploadBytes
+  if (!logo.ok || !logo.headers.get('Content-Type')?.includes('image/png')) throw new Error('인쇄 로고를 찾을 수 없습니다.')
+  const layout = printContext(item, env.PUBLIC_SITE_ORIGIN, base64(new Uint8Array(await response.arrayBuffer())),
+    env.DEPLOYMENT_MODE === 'staging', base64(new Uint8Array(await logo.arrayBuffer())))
+  const originals = new Map<string,Uint8Array<ArrayBuffer>>()
+  for (const {uploadId} of documents) {
+    if (!uploadId || originals.has(uploadId)) continue
+    const asset = assetMap.get(uploadId)
+    if (!asset) throw new Error('업로드 PDF 연결을 확인하세요.')
+    originals.set(uploadId,await fileBytes(env.FILES,asset))
+  }
+  return {images,layout,originals,uploadBytes}
+}
+
+async function renderFiles(print: PrintPage, item: NonNullable<Awaited<ReturnType<typeof equipmentDetail>>>,
+  inputs: Awaited<ReturnType<typeof loadInputs>>, prepared: Awaited<ReturnType<typeof preparePrint>>, combinedId: string) {
+  const {documents,references,specs,videos} = inputs
+  const {images,layout,originals,uploadBytes} = prepared
   async function render(title: string, body: string) {
     const bytes = await print({ html: layout.template(title, body), footer: layout.footer })
-    inputSize += bytes.length
-    if (inputSize > maxMergeInput) throw new Error('통합할 PDF의 합계가 24 MiB를 초과했습니다.')
     return bytes
   }
   const cover = item.coverId && images.get(item.coverId)
@@ -111,7 +133,8 @@ async function renderFiles(print: PrintPage, env: Env, item: NonNullable<Awaited
     ${item.serviceLife === null ? '' : `<p>내용연수 ${item.serviceLife}년</p>`}
     <h2>장비 제원</h2>${specs.length ? `<table><thead><tr><th>항목</th><th>제원</th></tr></thead><tbody>
     ${specs.map((row) => `<tr><th>${escapeHtml(row.label)}</th><td>${escapeHtml(row.value)}</td></tr>`).join('')}</tbody></table>` : '<p>등록된 제원이 없습니다.</p>'}`
-  const parts: PdfPart[] = [{ bytes: await render('전체 장비정보 · 기본정보 및 제원', basic), printed: true }]
+  const parts: PdfPart[] = []
+  const continuous = [basic]
   const generated: Generated[] = []
   for (const section of [...sectionOrder.slice(0, 3), 'videos', 'related']) {
     if (section === 'videos' && videos.length) {
@@ -119,17 +142,16 @@ async function renderFiles(print: PrintPage, env: Env, item: NonNullable<Awaited
         const url = youtubeUrl(video.url)
         return url ? [`<div class="source">${linkedSource({ title: video.title, url })}${metadata(video)}</div>`] : []
       }).join('')
-      if (body) parts.push({ bytes: await render('시연영상', `<h2>시연영상 원본 링크</h2>${body}`), printed: true })
+      if (body) continuous.push(`<h2>시연영상 정보</h2>${body}`)
     }
     const rows = documents.filter((entry) => entry.section === section)
-    if (rows.some((entry) => entry.uploadId)) parts.push({ bytes: await render(contentLabels[section as keyof typeof contentLabels],
-      `<h2>${contentLabels[section as keyof typeof contentLabels]} · 업로드 자료</h2>${rows.filter((entry) => entry.uploadId)
-        .map((entry) => `<div class="source"><h3>${escapeHtml(entry.title)}</h3>${metadata(entry)}</div>`).join('')}`), printed: true })
+    if (rows.length) continuous.push(`<h2>${contentLabels[section as keyof typeof contentLabels]}</h2>`)
     for (const entry of rows) {
       if (entry.uploadId) {
-        const asset = assetMap.get(entry.uploadId)
-        if (!asset) throw new Error('업로드 PDF 연결을 확인하세요.')
-        parts.push({ bytes: await fileBytes(env.FILES, asset) })
+        const original = originals.get(entry.uploadId)
+        if (!original) throw new Error('업로드 PDF 연결을 확인하세요.')
+        continuous.push(`<div class="source"><h3>${escapeHtml(entry.title)}</h3>${metadata(entry)}<p>원본 PDF는 통합본 끝의 첨부 자료에서 확인할 수 있습니다.</p></div>`)
+        parts.push({ bytes: original })
         continue
       }
       const document: ContentNode = JSON.parse(entry.document ?? 'null')
@@ -144,21 +166,25 @@ async function renderFiles(print: PrintPage, env: Env, item: NonNullable<Awaited
         { title: note.title!, url: new URL(referencePath(note.id), layout.origin).href }]))
       if (notes.size !== inspection.anchors.size || [...inspection.anchors].some((anchor) => !notes.has(anchor)))
         throw new Error('본문 각주 앵커와 참고자료 연결을 확인하세요.')
-      const bytes = await render(contentLabels[entry.section], `<h2>${escapeHtml(entry.title)}</h2>${metadata(entry)}${printDocument(document, linked, notes)}`)
+      const body = `${metadata(entry)}${printDocument(document, linked, notes)}`
+      continuous.push(`<h3>${escapeHtml(entry.title)}</h3>${body}`)
+      const bytes = await render(contentLabels[entry.section], `<h2>${escapeHtml(entry.title)}</h2>${body}`)
       const individual = await checkedPdf(bytes)
       const numbered = await numberPages(individual)
-      generated.push({ contentId: entry.id, title: entry.title, bytes: numbered, pages: (await checkedPdf(numbered)).getPageCount() })
-      parts.push({ bytes, printed: true })
+      generated.push({ contentId: entry.id, title: entry.title, bytes: numbered, pages: individual.getPageCount() })
     }
   }
   const unique = [...new Map(references.map((note) => [note.id, note])).values()]
   const credits = documents.filter((entry) => entry.source).map((entry) => `<li>${escapeHtml(entry.title)} · ${escapeHtml(entry.source)}</li>`)
   const citations = unique.map((note) => `<li class="source">${linkedSource({ title: note.title!, url: new URL(referencePath(note.id), layout.origin).href })}</li>`)
-  parts.push({ bytes: await render('출처 및 참고자료', `<h2>출처 및 참고자료</h2>${credits.length || citations.length ? `<ul>${[...credits, ...citations].join('')}</ul>` : '<p>등록된 출처와 공통 참고자료가 없습니다.</p>'}`), printed: true })
-  const bytes = await combinePdf(parts)
+  if (credits.length || citations.length) continuous.push(`<h2>출처 및 참고자료</h2><ul>${[...credits, ...citations].join('')}</ul>`)
+  const combinedBody = await render('전체 장비정보', continuous.join(''))
+  if (combinedBody.length + uploadBytes > maxMergeInput) throw new Error('통합할 PDF의 합계가 24 MiB를 초과했습니다.')
+  parts.unshift({ bytes: combinedBody, printed: true })
+  const {bytes,pages} = await combinePdf(parts)
   const total = generated.reduce((sum, file) => sum + file.bytes.length, bytes.length)
   if (total > maxGeneratedBytes) throw new Error('개별 및 통합 PDF의 저장 용량 합계가 24 MiB를 초과했습니다.')
-  return [...generated, { contentId: combinedId, title: '전체 장비정보', bytes, pages: (await checkedPdf(bytes)).getPageCount() }]
+  return [...generated, { contentId: combinedId, title: '전체 장비정보', bytes, pages }]
 }
 
 async function completeGeneration(db: D1DatabaseSession, env: Env, item: NonNullable<Awaited<ReturnType<typeof equipmentDetail>>>,
@@ -205,7 +231,7 @@ async function status(db: D1DatabaseSession, id: string, expected?: ExpectedEdit
   if (!item.draftId) return json(null)
   const job = await db.prepare(`SELECT ${jobColumns} FROM pdf_generation_jobs j JOIN equipment_revisions r ON r.id=j.revision_id
     WHERE j.revision_id=? AND j.edit_version=? AND j.publication_id IS ?
-    AND (j.state<>'ready' OR j.reference_snapshot=${referenceSnapshot}) ORDER BY j.started_at DESC LIMIT 1`).bind(item.revisionId, item.editVersion, item.publicationId).first<ReadyJob>()
+    AND j.layout_version=${layoutVersion} AND (j.state<>'ready' OR j.reference_snapshot=${referenceSnapshot}) ORDER BY j.started_at DESC LIMIT 1`).bind(item.revisionId, item.editVersion, item.publicationId).first<ReadyJob>()
   if (!job) return json(null)
   if (job.state === 'running' && job.expiresAt < Date.now()) return json({ ...job, state: 'failed', error: 'PDF 생성 시간이 초과되었습니다.', files: [] })
   const files = job.state === 'ready' ? (await db.prepare(`SELECT c.generated_asset_id AS id,c.title,g.page_count AS pages,c.section='combined' AS combined
@@ -225,7 +251,7 @@ export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
       const reusable = await db.prepare(`SELECT j.id FROM pdf_generation_jobs j JOIN equipment_revisions r ON r.id=j.revision_id
         JOIN publishable_equipment_revisions p ON p.id=r.id
         WHERE r.id IN (${activeRevision}) AND j.edit_version=r.edit_version AND j.publication_id IS ?
-        AND j.state='ready' AND j.reference_snapshot=${referenceSnapshot} AND ${reviewFilesMatch} AND j.service_origin=?
+        AND j.state='ready' AND j.layout_version=${layoutVersion} AND j.reference_snapshot=${referenceSnapshot} AND ${reviewFilesMatch} AND j.service_origin=?
         ORDER BY j.started_at DESC LIMIT 1`).bind(item.revisionId, item.id, item.editVersion, item.publicationId, item.publicationId, address.origin).first<string>('id')
       if (reusable) {
         const stored = await db.prepare(`SELECT ${assetColumns} FROM assets a WHERE a.id IN (${linkedInputs}
@@ -244,8 +270,8 @@ export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
       } catch (error) { return problem(422, error instanceof Error ? error.message : '필수 자료와 파일 승인 상태를 확인하세요.') }
       const now = Date.now()
       const jobId = crypto.randomUUID()
-      const started = await db.prepare(`INSERT INTO pdf_generation_jobs(id,revision_id,edit_version,publication_id,reference_snapshot,state,started_at,expires_at,service_origin)
-        SELECT ?1,r.id,r.edit_version,?2,${referenceSnapshot},'running',?3,?4,?10 FROM equipment_revisions r
+      const started = await db.prepare(`INSERT INTO pdf_generation_jobs(id,revision_id,edit_version,publication_id,reference_snapshot,state,started_at,expires_at,service_origin,layout_version)
+        SELECT ?1,r.id,r.edit_version,?2,${referenceSnapshot},'running',?3,?4,?10,${layoutVersion} FROM equipment_revisions r
         WHERE r.id IN (${revisionMask})
           AND NOT EXISTS (SELECT 1 FROM pdf_generation_jobs WHERE state='running' AND expires_at >= ?3)
           AND NOT EXISTS (SELECT 1 FROM pdf_generation_jobs WHERE started_at > ?3 - 21000)
@@ -258,10 +284,14 @@ export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
       try {
         // Read again after reserving the version and its reference snapshot.
         const inputs = await loadInputs(db, item.revisionId)
-        await checkObjects(env.FILES, inputs.assets)
+        if (inputs.assets.some(asset=>asset.state!=='approved')) throw new Error('공개 승인된 파일을 확인하세요.')
+        const prepared = await preparePrint(env,item,inputs)
         const combinedId = await db.prepare(`SELECT id FROM content_items WHERE revision_id=? AND section='combined'`).bind(item.revisionId).first<string>('id') ?? crypto.randomUUID()
-        const generated = await withPrinter(env.BROWSER, (print) => renderFiles(print, env, item, inputs, combinedId), (ms) => { browserMs = ms })
-        if (await completeGeneration(db, env, item, jobId, combinedId, generated, browserMs)) return status(db, id, expected)
+        const generated = await withPrinter(env.BROWSER, (print) => renderFiles(print,item,inputs,prepared,combinedId), (ms) => { browserMs = ms })
+        if (await completeGeneration(db, env, item, jobId, combinedId, generated, browserMs)) {
+          console.info('pdf_generation_ready', {jobId, elapsedMs:Date.now()-now, browserMs, files:generated.length})
+          return status(db, id, expected)
+        }
         throw new Error('PDF 생성 중 수정본 또는 공개 참고자료가 변경되었습니다.')
       } catch (error) {
         console.error('PDF generation failed', jobId, error)
@@ -277,7 +307,7 @@ export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
       const address = equipmentAddress(env.PUBLIC_SITE_ORIGIN, 'check')
       if (address.test && !(env.DEPLOYMENT_MODE === 'local' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.ADMIN_ORIGIN ?? ''))) return problem(409,'게시용 HTTPS 서비스 주소를 먼저 설정하세요.')
       const args = [expected.revisionId, id, expected.editVersion, expected.publicationId]
-      const guard = `r.id IN (${activeRevision}) AND j.id=? AND j.state='ready' AND j.edit_version=r.edit_version
+      const guard = `r.id IN (${activeRevision}) AND j.id=? AND j.state='ready' AND j.layout_version=${layoutVersion} AND j.edit_version=r.edit_version
         AND j.publication_id IS ? AND j.service_origin=? AND j.reference_snapshot=${referenceSnapshot} AND ${reviewFilesMatch}
         AND EXISTS (SELECT 1 FROM publishable_equipment_revisions p WHERE p.id=r.id)`
       const bindings = [...args, expected.reviewId, expected.publicationId,address.origin]

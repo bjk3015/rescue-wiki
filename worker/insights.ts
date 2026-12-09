@@ -29,7 +29,7 @@ async function categories(db: D1DatabaseSession) {
 async function image(db: D1DatabaseSession, env: Env, request: Request, url: URL, post: string, id: string, admin: boolean) {
   const asset = await db.prepare(`SELECT a.object_key,a.media_type,a.size_bytes,a.original_name FROM insight_assets i
     JOIN insight_posts p ON p.id=i.post_id JOIN assets a ON a.id=i.asset_id
-    WHERE p.id=? AND a.id=? AND a.access_state='private' AND (?=1 OR EXISTS (
+    WHERE p.id=? AND a.id=? AND a.access_state IN ('private','approved') AND (?=1 OR EXISTS (
       SELECT 1 FROM insight_publications live JOIN insight_revisions v ON v.post_id=live.post_id AND v.version=live.version,
       json_tree(v.document) n WHERE live.post_id=p.id AND p.state='published' AND n.key='assetId' AND n.value=a.id))`)
     .bind(post,id,Number(admin)).first<StoredFile>()
@@ -117,7 +117,7 @@ export async function adminInsights(db: D1DatabaseSession, env: Env, request: Re
     const identity = [postId,mime,hash,uploadValidationVersion]
     const same = `SELECT a.id,a.object_key AS key,a.access_state AS state FROM insight_assets i
       JOIN assets a ON a.id=i.asset_id WHERE i.post_id=? AND a.media_type=? AND a.sha256=? AND a.validation_version=?
-      AND a.access_state IN ('pending','private') ORDER BY a.access_state='pending',a.created_at LIMIT 1`
+      AND a.access_state IN ('pending','private','approved') ORDER BY a.access_state='pending',a.created_at LIMIT 1`
     const find = () => db.prepare(same).bind(...identity).first<{id:string;key:string;state:string}>()
     let asset = await find()
     if (!asset) {
@@ -137,9 +137,9 @@ export async function adminInsights(db: D1DatabaseSession, env: Env, request: Re
         ? problem(409,'게시글이 변경되었습니다.') : problem(413,'관리자가 설정한 신규 업로드 한도에 도달했습니다.')
     }
     const active = "EXISTS (SELECT 1 FROM insight_posts WHERE id=? AND state<>'deleted')"
-    if (asset.state === 'private') {
+    if (asset.state !== 'pending') {
       const object = await env.FILES.head(asset.key)
-      const live = await db.prepare(`SELECT 1 FROM assets WHERE id=? AND access_state='private' AND ${active}`).bind(asset.id,postId).first()
+      const live = await db.prepare(`SELECT 1 FROM assets WHERE id=? AND access_state IN ('private','approved') AND ${active}`).bind(asset.id,postId).first()
       if (!live) return problem(409,'게시글 또는 사진이 변경되었습니다.')
       return object?.size === bytes.length && object.checksums.toJSON().sha256 === hash
         ? json({id:asset.id,reused:true}) : problem(503,'기존 사진의 저장 상태를 확인할 수 없습니다.')
@@ -150,9 +150,9 @@ export async function adminInsights(db: D1DatabaseSession, env: Env, request: Re
     try {
       const stored = await env.FILES.put(asset.key,bytes,{sha256:hash,httpMetadata:{contentType:mime}})
       if (stored.size !== bytes.length || stored.checksums.toJSON().sha256 !== hash) throw new Error('R2 checksum')
-    } catch { return problem(503,'사진 저장에 실패했습니다.') }
-    const result = await db.prepare(`UPDATE assets SET access_state='private'
-      WHERE id=? AND access_state IN ('pending','private') AND ${active}`).bind(asset.id,postId).run()
+    } catch { return problem(503,'사진 저장에 실패했습니다. 잠시 뒤 다시 시도하세요.') }
+    const result = await db.prepare(`UPDATE assets SET access_state='approved'
+      WHERE id=? AND access_state IN ('pending','private','approved') AND ${active}`).bind(asset.id,postId).run()
     return result.meta.changes ? json({id:asset.id},201) : problem(409,'사진 저장 중 게시글이 변경되었습니다.')
   }
   if (route === '/categories' && method === 'POST') {
@@ -248,9 +248,9 @@ export async function adminInsights(db: D1DatabaseSession, env: Env, request: Re
   const imageIds = JSON.stringify([...inspection.imageIds])
   const imageGuard = `NOT EXISTS (SELECT 1 FROM json_each(?) n WHERE NOT EXISTS (
     SELECT 1 FROM insight_assets i JOIN assets a ON a.id=i.asset_id
-    WHERE i.post_id=? AND i.asset_id=n.value AND a.access_state='private'))`
+    WHERE i.post_id=? AND i.asset_id=n.value AND a.access_state IN ('private','approved')))`
   if (!await db.prepare(`SELECT 1 WHERE ${imageGuard} AND ${refGuard}`).bind(imageIds,id,refs).first())
-    return problem(422,'이 글의 저장된 사진과 공개 승인된 참고자료만 연결할 수 있습니다.')
+    return problem(422,'이 글의 저장된 사진과 게시된 참고자료만 연결할 수 있습니다.')
   if (method === 'POST') {
     const inserted = await db.prepare(`INSERT INTO insight_posts(id,category_id,title,document,plain_text,footnotes)
       SELECT ?,?,?,?,?,? WHERE ${imageGuard} AND ${refGuard}`)

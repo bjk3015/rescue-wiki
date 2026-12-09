@@ -113,13 +113,13 @@ export function UsagePanel() {
       </dl>
       <p className="muted">일일·월간 집계는 UTC 기준입니다. 경고 기준은 무료 참고 한도의 70%와 90%입니다. R2 현재 용량은 파일 크기의 합계이며, 청구 GB-month는 기간 내 일별 최고 용량의 평균입니다. 무료 저장량 기준은 R2 Standard 월 10 GB-month, D1 계정 전체 5 GB입니다.</p>
       <h3>시스템 성능 · 개별 요청</h3>
-      <p className="muted">오늘의 HTTP 요청 집계입니다. 무료 참고 기준은 요청당 CPU 10ms와 Worker 인스턴스 메모리 128MiB입니다.</p>
+      <p className="muted">오늘의 HTTP 요청 집계입니다. 일반 열람·검색과 관리 요청은 CPU 10ms 이내를 목표로 합니다. 사진·PDF 업로드와 통합 PDF 생성은 반복 성공 여부와 오류를 함께 확인합니다. Worker 인스턴스 메모리 참고 한도는 128MiB입니다.</p>
       <dl className="usage-grid">
         <div><dt>Workers CPU 95백분위</dt><dd>{data.analytics?.site.cpuP95 == null ? '조회할 수 없음' : format(data.analytics.site.cpuP95/1000) + ' ms'}</dd></div>
         <div><dt>Workers CPU 최대</dt><dd>{data.analytics?.site.cpuMax == null ? '조회할 수 없음' : format(data.analytics.site.cpuMax/1000) + ' ms'}</dd></div>
         <div><dt>Workers 메모리 최대</dt><dd>{storage(data.analytics?.site.memoryMax ?? null)}</dd></div>
       </dl>
-      {(data.analytics?.site.cpuMax ?? 0) > 10_000 && <p role="status">10ms를 초과한 요청이 관측됐습니다. 해당 작업의 성능을 최적화해야 합니다.</p>}
+      {(data.analytics?.site.cpuMax ?? 0) > 10_000 && <p role="status">10ms를 초과한 요청이 관측됐습니다. 요청별 로그에서 작업 유형과 실패 여부를 확인하세요.</p>}
       <details><summary>파일 유형별 및 장비별 등록 파일 용량</summary>
         <h4>파일 유형별</h4>
         <ul>{data.groups.map(row => <li key={row.kind}>{kinds[row.kind] ?? row.kind} · {row.count}개 · {storage(row.bytes)}</li>)}</ul>

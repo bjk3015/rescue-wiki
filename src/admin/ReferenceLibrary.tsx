@@ -106,7 +106,7 @@ function ReferenceForm({ current, changed }: { current?: ReferenceEntry; changed
     <div className="admin-actions">
       <button type="submit" className="button button-primary" disabled={busy || !fields.title.trim()}>{current ? '새 버전 저장' : '참고자료 등록'}</button>
       {current && current.publishedId !== current.id && <button type="button" className="button button-quiet" disabled={busy}
-        onClick={() => void approve()}>검토한 버전 공개 승인</button>}
+        onClick={() => void approve()}>검토한 버전 게시</button>}
     </div>
     {error && <p role="alert">{error}</p>}
   </form>

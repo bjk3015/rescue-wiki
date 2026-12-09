@@ -46,6 +46,9 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
     const {id} = await (await call(api,201,{admin:true,method:'POST',body:draft})).json()
     await call(publicApi + '/' + id,404)
     const {id:asset} = await (await call(api + '/' + id + '/files',201,{admin:true,method:'POST',bytes:photo})).json()
+    assert.equal(await env.DB.prepare('SELECT access_state FROM assets WHERE id=?').bind(asset).first('access_state'), 'approved')
+    const repeated = await (await call(api + '/' + id + '/files',200,{admin:true,method:'POST',bytes:photo})).json()
+    assert.deepEqual(repeated, {id:asset,reused:true})
     await call(publicApi + '/' + id + '/files/' + asset,404)
     await call(api + '/' + id,400,{admin:true,method:'PUT',body:{...draft,state:'published',version:1,
       document:{type:'doc',content:[{type:'script'}]}}})

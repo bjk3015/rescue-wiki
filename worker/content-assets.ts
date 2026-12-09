@@ -223,7 +223,7 @@ export async function uploadAsset(db: D1DatabaseSession, bucket: R2Bucket, reque
     return problem(503, '파일 저장소에 기록하지 못했습니다. 잠시 뒤 다시 시도하세요.')
   }
   const [ready] = await db.batch([
-    db.prepare(`UPDATE assets SET access_state = CASE WHEN access_state='pending' THEN 'private' ELSE access_state END
+    db.prepare(`UPDATE assets SET access_state = 'approved'
       WHERE id=? AND access_state IN ('pending','private','approved') AND ${revisionGuard}`).bind(asset.id,...guard),
     db.prepare(`UPDATE equipment_assets SET verified_at=coalesce(verified_at,CURRENT_TIMESTAMP), cleanup_candidate_at=NULL
       WHERE asset_id=? AND EXISTS (SELECT 1 FROM assets WHERE id=? AND access_state IN ('private','approved'))`).bind(asset.id,asset.id),

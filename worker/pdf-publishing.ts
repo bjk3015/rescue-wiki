@@ -59,7 +59,7 @@ async function fileBytes(bucket: R2Bucket, asset: FileInput) {
 
 async function checkObjects(bucket: R2Bucket, assets: FileInput[]) {
   for (const asset of assets) {
-    if (asset.state !== 'approved') throw new Error('대표사진, 본문 사진, 업로드 PDF와 참고자료의 공개 승인을 확인하세요.')
+    if (asset.state !== 'approved') throw new Error('대표사진, 본문 사진과 원본 PDF의 검증 상태 및 참고자료의 게시 상태를 확인하세요.')
     const object = await bucket.head(asset.key)
     if (!object || object.size !== asset.size) throw new Error('연결된 파일의 R2 저장 상태를 확인하세요.')
     const checksum = object.checksums.toJSON().sha256
@@ -87,7 +87,7 @@ async function loadInputs(db: D1DatabaseSession, revision: string) {
   ])
   const documents = (docs.results as Item[]).sort((a, b) => sectionOrder.indexOf(a.section) - sectionOrder.indexOf(b.section))
   const references = refs.results as Reference[]
-  if (references.some(({ title }) => !title)) throw new Error('공개 승인되지 않은 각주 참고자료가 있습니다.')
+  if (references.some(({ title }) => !title)) throw new Error('게시되지 않은 각주 참고자료가 있습니다.')
   return { specs: specs.results as { label: string; value: string }[], documents,
     videos: videos.results as { title: string; source: string | null; description: string | null; url: string }[],
     assets: (assets.results as FileInput[]).sort((a, b) => a.id.localeCompare(b.id)), references,
@@ -336,11 +336,11 @@ export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
       const guard = `r.id IN (${activeRevision}) AND r.sealed_at IS NULL
         AND EXISTS (SELECT 1 FROM publishable_equipment_revisions p WHERE p.id=r.id)`
       if (!await db.prepare(`SELECT 1 FROM equipment_revisions r WHERE ${guard}`).bind(...args).first())
-        return problem(409, '최신 저장본과 연결된 사진·원본·참고자료의 공개 승인 상태를 확인하세요.')
+        return problem(409, '최신 저장본과 연결된 사진·원본의 검증 상태와 참고자료의 게시 상태를 확인하세요.')
       const files = await db.prepare(`SELECT ${assetColumns} FROM assets a WHERE a.id IN (${linkedInputs})`)
         .bind(expected.revisionId).all<FileInput>()
       try { await checkObjects(env.FILES, files.results) }
-      catch { return problem(422, '게시할 파일의 공개 승인 및 저장 상태를 확인하세요.') }
+      catch { return problem(422, '게시할 파일의 검증 및 저장 상태를 확인하세요.') }
       if (expiresAt <= Math.floor(Date.now() / 1000)) return problem(401, '관리자 세션이 만료되었습니다.')
       const result = await db.prepare(`INSERT INTO equipment_publications(equipment_id,revision_id,published_at)
         SELECT r.equipment_id,r.id,CURRENT_TIMESTAMP FROM equipment_revisions r WHERE ${guard} AND unixepoch() < ?

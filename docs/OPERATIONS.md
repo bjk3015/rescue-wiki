@@ -33,8 +33,8 @@ Cloudflare 검증 시 확인할 항목과 실제 기기 검사 순서는 [인수
 
 Cloudflare GraphQL에서 환경 필터와 계정 전체를 구분해 UTC 일일 Workers HTTP 호출·CPU·메모리, D1 행 및 월간 R2 Standard 작업을 조회한다. 환경의 PDF 시간은 앱 작업 기록이고 Browser Run 계정 총량은 Analytics 지표다. 권한·데이터 부족으로 계산할 수 없는 값은 조회 불가로 표시한다. 70%부터 주의, 90%부터 경고를 표시한다. R2 현재 바이트는 버킷 목록의 합계다. 청구 GB-month는 일별 최고 용량을 청구 기간에 걸쳐 평균낸 값이며 연결된 Cloudflare 청구 페이지에서 확인한다.
 
-- Workers·D1·R2·Browser Run별로 인증 거부, 권한 부족, GraphQL 오류, 시간 초과, 데이터 없음, 요청 한도와 응답 오류를 표시한다. 토큰, 인증 헤더, Cloudflare 오류 원문은 관리자 응답이나 로그에 넣지 않는다.
-- 성공한 집계는 5분간 재사용한다. 실패하거나 데이터가 비어 있는 항목만 30초 뒤 다음 화면 요청에서 다시 조회한다. 수동 새로고침은 전체 집계를 다시 요청하며, D1을 이용해 여러 Worker 인스턴스에서도 환경당 30초에 한 번만 실행한다. 마지막 정상 조회는 Workers·D1·R2가 반환된 시각의 기록이다. Browser Run의 데이터 유무는 이 기록에 영향을 주지 않는다.
+- Workers·D1·R2·Browser Run별로 인증 거부, 권한 부족, GraphQL 오류, 시간 초과, 데이터 없음, 요청 한도, 리다이렉트 차단과 응답 오류를 표시한다. 요청은 Cloudflare GraphQL 주소로만 보내며 3xx 응답을 받으면 후속 요청을 보내지 않는다. 토큰, 인증 헤더, Cloudflare 오류 원문은 관리자 응답이나 로그에 넣지 않는다. [Cloudflare Workers 요청과 리다이렉트](https://developers.cloudflare.com/workers/runtime-apis/request/#redirect-handling)
+- 성공한 집계는 같은 UTC 기간 안에서 5분간 재사용한다. 실패하거나 데이터가 비어 있는 항목은 30초 뒤 다음 화면 요청에서 다시 조회한다. UTC 자정에 일일 집계를, UTC 월초에 R2 월간 집계를 만료시키며, 재조회 제한 중에도 이전 기간의 값은 표시하지 않는다. 수동 새로고침은 전체 집계를 다시 요청한다. D1을 이용해 여러 Worker 인스턴스에서도 환경당 30초에 한 번만 실행한다. 마지막 정상 조회는 해당일의 Workers·D1·R2 정상 집계 기록이다. Browser Run의 데이터 유무는 이 기록에 영향을 주지 않는다.
 - R2 저장량 Analytics는 관측치를 제공한다. 실제 청구 GB-month는 Cloudflare **Billing → Billable Usage**에서 확인한다. D1 저장량 Analytics는 DB별·시점별 최대 크기를 제공한다. 같은 시점의 계정 전체 현재 용량을 보장할 수 없어 **Workers & Pages → D1** 화면을 연결한다. [Cloudflare 청구 사용량](https://developers.cloudflare.com/billing/manage/billable-usage/) · [D1 지표](https://developers.cloudflare.com/d1/observability/metrics-analytics/)
 
 PDF 생성의 Worker CPU 최고치를 조사할 때는 생성 시각과 함께 요청 경로 `POST /api/admin/equipment/{id}/pdf`, 호출 결과 및 CPU 시간을 같은 요청 로그에서 대조한다. 분별 최고치만으로는 원인을 배정할 수 없다. 무료 플랜의 CPU 한도에서 대형 문서 병합이 반복 실패하면 관리 PC에서 A4 PDF를 생성해 검증된 원본 업로드 흐름으로 등록하는 방법을 우선 비교한다. 로컬 생성은 계정 사용량을 줄일 수 있으며 담당자의 생성·버전 관리 절차가 필요하다.

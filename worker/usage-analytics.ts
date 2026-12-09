@@ -72,7 +72,7 @@ async function query(token: string, account: string, declarations: string, selec
   let httpStatus: number | undefined
   try {
     const response = await fetch('https://api.cloudflare.com/client/v4/graphql', {
-      method: 'POST', redirect: 'error', signal,
+      method: 'POST', redirect: 'manual', signal,
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         query: `query($account:string!${declarations}) { viewer { accounts(filter:{accountTag:$account}) { ${selection} } } }`,
@@ -80,6 +80,8 @@ async function query(token: string, account: string, declarations: string, selec
       }),
     })
     httpStatus = response.status
+    // Keep the Analytics token on the original API request, including on older Workers compatibility dates.
+    if (httpStatus >= 300 && httpStatus < 400) return { status: 'redirect', httpStatus }
     if (!response.ok && ![400, 401, 403].includes(httpStatus)) return { status: failureStatus(httpStatus), httpStatus }
     const payload = await response.json<{
       data?: { viewer?: { accounts?: Record<string, AnalyticsRow[]>[] } }
@@ -203,10 +205,21 @@ export async function readAnalytics(db: D1DatabaseSession, env: AnalyticsEnv, ma
     lastAnalyticsSuccessAt: null, refreshAfter: null, refreshStatus: null,
   }
   const scope = [account, env.CF_ANALYTICS_SCRIPT, env.CF_ANALYTICS_DATABASE, env.CF_ANALYTICS_BUCKET].join('|')
+  const today = new Date(now).toISOString().slice(0, 10)
   const initial: Snapshot = { scope, attemptedAt: 0, results: {}, lastSuccessAt: null }
   function decode(raw: string | null) {
     const value = raw ? JSON.parse(raw) as Snapshot : initial
-    return value.scope === scope ? value : initial
+    if (value.scope !== scope) return initial
+    const results: Snapshot['results'] = {}
+    for (const dataset of datasets) {
+      const entry = value.results[dataset]
+      const length = dataset === 'r2' ? 7 : 10
+      if (entry && new Date(entry.checkedAt).toISOString().slice(0, length) === today.slice(0, length)) results[dataset] = entry
+    }
+    // Period changes expire the metrics, while the shared attempt timestamp still enforces the cooldown.
+    const lastSuccessAt = value.lastSuccessAt !== null && new Date(value.lastSuccessAt).toISOString().startsWith(today)
+      ? value.lastSuccessAt : null
+    return { ...value, results, lastSuccessAt }
   }
   const previous = await readCache(db)
   const snapshot = decode(previous)

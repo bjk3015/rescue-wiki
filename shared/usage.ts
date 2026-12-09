@@ -1,7 +1,7 @@
 export type AnalyticsDataset = 'workers' | 'd1' | 'r2' | 'browser'
 
 export type AnalyticsStatus = 'ok' | 'pending' | 'not_configured' | 'authentication' | 'permission'
-  | 'graphql' | 'timeout' | 'no_data' | 'rate_limit' | 'network' | 'invalid_response' | 'upstream'
+  | 'graphql' | 'timeout' | 'no_data' | 'rate_limit' | 'network' | 'redirect' | 'invalid_response' | 'upstream'
 
 export interface UsageMetrics {
   requests: number | null

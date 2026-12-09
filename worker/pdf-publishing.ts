@@ -73,7 +73,7 @@ function metadata(value: { source: string | null; description: string | null }) 
 }
 
 async function loadInputs(db: D1DatabaseSession, revision: string) {
-  const [specs, docs, videos, assets, refs] = await db.batch([
+  const [specs, docs, videos, assets, refs, snapshot] = await db.batch([
     db.prepare('SELECT label,value FROM specification_rows WHERE revision_id=? ORDER BY position').bind(revision),
     db.prepare(`SELECT id,title,section,source,description,document_json AS document,document_schema_version AS schemaVersion,
       uploaded_asset_id AS uploadId,(SELECT json_group_array(asset_id) FROM content_images WHERE content_id=c.id) AS images
@@ -83,13 +83,15 @@ async function loadInputs(db: D1DatabaseSession, revision: string) {
     db.prepare(`SELECT f.content_id AS contentId,f.anchor_id AS anchor,f.reference_id AS id,v.title
       FROM footnotes f JOIN content_items c ON c.id=f.content_id LEFT JOIN public_reference_versions v ON v.reference_id=f.reference_id
       WHERE c.revision_id=? ORDER BY c.section,c.position,f.anchor_id`).bind(revision),
+    db.prepare(`SELECT ${referenceSnapshot} AS value FROM equipment_revisions r WHERE r.id=?`).bind(revision),
   ])
   const documents = (docs.results as Item[]).sort((a, b) => sectionOrder.indexOf(a.section) - sectionOrder.indexOf(b.section))
   const references = refs.results as Reference[]
   if (references.some(({ title }) => !title)) throw new Error('공개 승인되지 않은 각주 참고자료가 있습니다.')
   return { specs: specs.results as { label: string; value: string }[], documents,
     videos: videos.results as { title: string; source: string | null; description: string | null; url: string }[],
-    assets: (assets.results as FileInput[]).sort((a, b) => a.id.localeCompare(b.id)), references }
+    assets: (assets.results as FileInput[]).sort((a, b) => a.id.localeCompare(b.id)), references,
+    snapshot: (snapshot.results[0] as {value?:string} | undefined)?.value ?? '[]' }
 }
 
 async function preparePrint(env: Env, item: NonNullable<Awaited<ReturnType<typeof equipmentDetail>>>,
@@ -247,12 +249,13 @@ export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
       if (address.test && !(env.DEPLOYMENT_MODE === 'local' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(env.ADMIN_ORIGIN ?? '')))
         return problem(409,'PDF에 사용할 HTTPS 서비스 주소를 먼저 설정하세요.')
       const args = [item.revisionId, item.id, item.editVersion, item.publicationId]
-      const snapshot = await db.prepare(`SELECT ${referenceSnapshot} AS snapshot FROM equipment_revisions r WHERE r.id=?`)
-        .bind(item.revisionId).first<string>('snapshot') ?? '[]'
       const jobId = crypto.randomUUID()
       let hash: string
+      let inputs: Awaited<ReturnType<typeof loadInputs>>
+      let snapshot: string
       try {
-        const inputs = await loadInputs(db, item.revisionId)
+        inputs = await loadInputs(db, item.revisionId)
+        snapshot = inputs.snapshot
         await checkObjects(env.FILES, inputs.assets)
         hash = await inputHash(item, inputs, env, snapshot)
         const reusable = await db.prepare(`SELECT ${assetColumns}, j.id AS jobId, j.combined_pages AS pages,
@@ -309,8 +312,6 @@ export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
       }
       let browserMs = 0
       try {
-        const inputs = await loadInputs(db,item.revisionId)
-        if (inputs.assets.some(asset=>asset.state!=='approved')) throw new Error('공개 승인된 파일을 확인하세요.')
         const {body,originals,uploadBytes} = await renderCombined(env,item,inputs,withPrinter,ms => { browserMs = ms })
         if (body.length + uploadBytes > maxMergeInput) throw new Error('통합할 PDF의 합계가 24 MiB를 초과했습니다.')
         const parts: PdfPart[] = [{ bytes:body, printed:true }]

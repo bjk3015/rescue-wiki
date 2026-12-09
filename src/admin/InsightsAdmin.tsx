@@ -17,9 +17,11 @@ function Edit({item,categories,dirty,onDirty}: {item?:InsightPost;categories:Ins
   const [busy,setBusy] = useState(false)
   const [status,setStatus] = useState('')
   const [uploaded,setUploaded] = useState(false)
-  const allowNavigation = useUnsavedWarning(dirty || busy)
+  const [uploading,setUploading] = useState(false)
+  const allowNavigation = useUnsavedWarning(dirty || busy || uploading)
   async function save(event:FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (uploading || busy) return
     const button = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null
     const state = button?.value ?? 'draft'
     if (['deleted','private','published'].includes(state) && !window.confirm(state === 'deleted'
@@ -44,26 +46,30 @@ function Edit({item,categories,dirty,onDirty}: {item?:InsightPost;categories:Ins
     {item && item.state !== 'deleted' ? <Suspense fallback={<p role="status">편집기를 불러오는 중…</p>}><DocumentEditor id={item.id} value={document} footnotes={footnotes} onChange={(value,notes)=>{setDocument(value);setFootnotes(notes);onDirty()}}
       disabled={busy} imagePath={asset => '/api/admin/insights/' + item.id + '/files/' + asset}
       upload={async (_kind,file) => {
-        const asset = await adminFetch<{id:string}>('/insights/' + item.id + '/files',{
-          method:'POST',body:file,headers:{'Content-Type':file.type,'X-Rescue-CSRF':'1'},
-        })
-        setUploaded(true)
-        onDirty()
-        return asset.id
+        setUploading(true)
+        try {
+          const asset = await adminFetch<{id:string}>('/insights/' + item.id + '/files',{
+            method:'POST',body:file,headers:{'Content-Type':file.type,'X-Rescue-CSRF':'1'},
+          })
+          setUploaded(true)
+          onDirty()
+          return asset.id
+        } finally { setUploading(false) }
       }} /></Suspense> : !item && <p>초안을 만든 뒤 본문과 사진을 편집할 수 있습니다.</p>}
     {item && item.state !== 'deleted' && <>
       <button type="button" className="button button-quiet" onClick={()=>setPreview(!preview)} aria-expanded={preview}>수정본 미리보기</button>
       {preview && <SafeDocument document={JSON.stringify(document)} imageIds={imageIds(document)}
         assetPath={asset=>routePhoto(item.id,asset)} />}
     </>}
-    {dirty && <p role="status">{uploaded ? '업로드한 사진은 수정본을 저장하거나 게시할 때 본문에 연결됩니다.' : '저장하지 않은 변경사항이 있습니다.'}</p>}
+    {uploading && <p role="status">파일 업로드 중…</p>}
+    {dirty && !uploading && <p role="status">{uploaded ? '업로드한 사진은 수정본을 저장하거나 게시할 때 본문에 연결됩니다.' : '저장하지 않은 변경사항이 있습니다.'}</p>}
     <div className="content-controls">
-      {item?.state === 'deleted' ? <button className="button button-primary" value="private" formNoValidate disabled={busy || dirty}>비공개로 복원</button> : <>
-        <button className="button button-quiet" value="draft" disabled={busy}>{item ? '수정본 저장' : '초안 만들기'}</button>
+      {item?.state === 'deleted' ? <button className="button button-primary" value="private" formNoValidate disabled={busy || uploading || dirty}>비공개로 복원</button> : <>
+        <button className="button button-quiet" value="draft" disabled={busy || uploading}>{item ? '수정본 저장' : '초안 만들기'}</button>
         {item && <>
-          <button className="button button-primary" value="published" disabled={busy}>{item.publishedVersion != null ? '재게시' : '게시'}</button>
-          <button className="button button-quiet" value="private" formNoValidate disabled={busy || dirty}>비공개</button>
-          <button className="button button-quiet" value="deleted" formNoValidate disabled={busy || dirty}>삭제</button>
+          <button className="button button-primary" value="published" disabled={busy || uploading}>{item.publishedVersion != null ? '재게시' : '게시'}</button>
+          <button className="button button-quiet" value="private" formNoValidate disabled={busy || uploading || dirty}>비공개</button>
+          <button className="button button-quiet" value="deleted" formNoValidate disabled={busy || uploading || dirty}>삭제</button>
         </>}
       </>}
     </div>

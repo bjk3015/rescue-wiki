@@ -56,7 +56,7 @@ function Edit({item,categories,dirty,onDirty}: {item?:InsightPost;categories:Ins
       {preview && <SafeDocument document={JSON.stringify(document)} imageIds={imageIds(document)}
         assetPath={asset=>routePhoto(item.id,asset)} />}
     </>}
-    {dirty && <p role="status">{uploaded ? '파일 업로드 완료. 저장하거나 게시하면 본문에 반영됩니다.' : '저장하지 않은 변경사항이 있습니다.'}</p>}
+    {dirty && <p role="status">{uploaded ? '업로드한 사진은 수정본을 저장하거나 게시할 때 본문에 연결됩니다.' : '저장하지 않은 변경사항이 있습니다.'}</p>}
     <div className="content-controls">
       {item?.state === 'deleted' ? <button className="button button-primary" value="private" formNoValidate disabled={busy || dirty}>비공개로 복원</button> : <>
         <button className="button button-quiet" value="draft" disabled={busy}>{item ? '수정본 저장' : '초안 만들기'}</button>

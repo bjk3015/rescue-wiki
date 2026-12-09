@@ -1,11 +1,24 @@
-import { useAdminData } from './admin-client'
+import { useEffect, useState } from 'react'
+import type { AnalyticsDataset, AnalyticsStatus, UsageReport } from '../../shared/usage'
+import { mutate, useAdminData } from './admin-client'
 
-interface Metrics { requests:number|null;rowsRead:number|null;rowsWritten:number|null;classA:number|null;classB:number|null;cpuP95:number|null;cpuMax:number|null;memoryMax:number|null }
-interface Usage {
-  updatedAt:string;environment:string;accountId:string|null;r2:{bytes:number|null;count:number|null};d1Bytes:number|null;browserMs:number|null
-  analytics:{site:Metrics;account:Metrics;accountBrowserMs:number|null}|null;uploadLimit:number|null
-  groups:{kind:string;bytes:number;count:number}[];equipment:{id:string;name:string;bytes:number}[]
+const datasetNames: Record<AnalyticsDataset, string> = {
+  workers: 'Workers', d1: 'D1', r2: 'R2', browser: 'Browser Run',
 }
+const explanations: Record<Exclude<AnalyticsStatus, 'ok'>, string> = {
+  pending: 'Cloudflare 사용량을 조회 중입니다.',
+  not_configured: 'Analytics 비밀값과 계정 설정을 확인하세요.',
+  authentication: 'Cloudflare가 분석 토큰을 인증하지 못했습니다. 토큰의 활성 상태와 만료일을 확인하세요.',
+  permission: 'Cloudflare가 조회를 허용하지 않았습니다. 토큰의 계정 범위와 Account Analytics 읽기 권한을 확인하세요.',
+  graphql: 'Cloudflare 분석 API가 집계 쿼리 오류를 반환했습니다.',
+  timeout: 'Cloudflare 응답이 제한 시간 안에 도착하지 않았습니다.',
+  no_data: 'Cloudflare가 이 기간의 집계 데이터를 반환하지 않았습니다.',
+  rate_limit: 'Cloudflare 요청 한도에 도달했습니다. 잠시 후 다시 조회하세요.',
+  network: 'Cloudflare 분석 API에 연결할 수 없습니다.',
+  invalid_response: 'Cloudflare 응답에서 예상한 사용량 값을 확인할 수 없습니다.',
+  upstream: 'Cloudflare 분석 API가 오류를 반환했습니다.',
+}
+const displayTime = (value: string) => new Date(value).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })
 const format = (value:number) => value.toLocaleString('ko-KR',{maximumFractionDigits:2})
 function storage(bytes:number|null) {
   if (bytes === null) return '조회할 수 없음'
@@ -31,18 +44,56 @@ function Meter({label,value,limit,unit=''}: {label:string;value:number|null;limi
 }
 
 export function UsagePanel() {
-  const result = useAdminData<Usage>('/usage')
-  const data = result?.data
+  const result = useAdminData<UsageReport>('/usage')
+  const [refreshed, setRefreshed] = useState<UsageReport>()
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshError, setRefreshError] = useState<string>()
+  const [clock, setClock] = useState(Date.now)
+  const data = refreshed ?? result?.data
+  const refreshAt = data?.refreshAfter ? Date.parse(data.refreshAfter) : 0
+  const cooling = refreshAt > clock
+  useEffect(() => {
+    if (!cooling) return
+    const timer = window.setTimeout(() => setClock(Date.now()), Math.max(0, refreshAt - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [cooling, refreshAt, clock])
+  async function refresh() {
+    setRefreshing(true)
+    setRefreshError(undefined)
+    try { setRefreshed(await mutate<UsageReport>('/usage', 'POST')) }
+    catch (error) { setRefreshError(error instanceof Error ? error.message : '사용량을 갱신하지 못했습니다.') }
+    finally {
+      setClock(Date.now())
+      setRefreshing(false)
+    }
+  }
+  const issues = new Map<string, string[]>()
+  for (const diagnostic of data?.analyticsDiagnostics ?? []) {
+    if (diagnostic.status === 'ok') continue
+    const http = diagnostic.httpStatus && diagnostic.httpStatus >= 400 ? ' (HTTP ' + diagnostic.httpStatus + ')' : ''
+    const message = explanations[diagnostic.status] + http
+    issues.set(message, [...(issues.get(message) ?? []), datasetNames[diagnostic.dataset]])
+  }
+  const billing = data?.accountId ? 'https://dash.cloudflare.com/' + data.accountId + '/billing' : 'https://dash.cloudflare.com/?to=/:account/billing'
+  const d1 = data?.accountId ? 'https://dash.cloudflare.com/' + data.accountId + '/workers/d1' : 'https://dash.cloudflare.com/?to=/:account/workers/d1'
   return <section className="card operations-form">
     <h2>저장 용량 및 서비스 사용량</h2>
-    {result?.error && <p role="alert">{result.error}</p>}
+    {(refreshError ?? result?.error) && <p role="alert">{refreshError ?? result?.error}</p>}
     {!result && <p role="status">사용량을 불러오는 중…</p>}
     {data && <>
-      <p className="muted">{data.environment} · 갱신 {new Date(data.updatedAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}</p>
+      <p className="muted">{data.environment} · 화면 조회 {displayTime(data.updatedAt)}</p>
+      <p className="muted">Workers·D1·R2 마지막 정상 조회 {data.lastAnalyticsSuccessAt ? displayTime(data.lastAnalyticsSuccessAt) : '기록 없음'}</p>
       <nav className="content-controls" aria-label="Cloudflare 사용량 확인">
-        <a href={data.accountId ? 'https://dash.cloudflare.com/' + data.accountId + '/billing' : 'https://dash.cloudflare.com/'} target="_blank" rel="noreferrer">Cloudflare 사용량 및 청구</a>
+        <button type="button" className="button button-quiet" onClick={refresh} disabled={refreshing || cooling}>
+          {refreshing ? '사용량 조회 중…' : '사용량 새로고침'}
+        </button>
+        <a href={billing} target="_blank" rel="noreferrer">Cloudflare 청구 사용량</a>
         <a href="https://developers.cloudflare.com/workers/platform/pricing/" target="_blank" rel="noreferrer">Cloudflare Workers 공식 요금</a>
       </nav>
+      {cooling && <p className="muted">{data.refreshStatus === 'rate_limited' ? '최근 조회 결과를 표시했습니다. ' : ''}
+        {displayTime(data.refreshAfter!)}부터 다시 조회할 수 있습니다.</p>}
+      {issues.size > 0 && <ul aria-label="Cloudflare 조회 안내">{[...issues].map(([message, names]) =>
+        <li key={message}>{names.join('·')} — {message}</li>)}</ul>}
       <h3>현재 환경</h3>
       <dl className="usage-grid">
         <div><dt>R2 현재 객체 저장량</dt><dd>{storage(data.r2.bytes)}</dd></div>
@@ -58,11 +109,11 @@ export function UsagePanel() {
       <h3>Cloudflare 계정 전체</h3>
       <dl className="usage-grid">
         {labels.map(([key,label,limit]) => <Meter key={key} label={label} value={data.analytics?.account[key] ?? null} limit={limit} />)}
-        <Meter label="R2 월간 청구 저장량(GB-month)" value={null} limit={10} />
+        <div><dt>R2 월간 청구 저장량(GB-month)</dt><dd><a href={billing} target="_blank" rel="noreferrer">Cloudflare 청구 사용량에서 확인</a></dd></div>
         <Meter label="Browser Run 일일 사용시간" value={data.analytics?.accountBrowserMs == null ? null : data.analytics.accountBrowserMs/60000} limit={10} unit="분" />
-        <Meter label="D1 전체 저장량(GB)" value={null} limit={5} />
+        <div><dt>D1 계정 전체 저장량(GB)</dt><dd><a href={d1} target="_blank" rel="noreferrer">Cloudflare D1에서 확인</a></dd></div>
       </dl>
-      <p className="muted">일일·월간 집계는 UTC 기준입니다. 경고 기준은 무료 참고 한도의 70%와 90%입니다. R2 현재 용량은 파일 크기의 합계이며 GB-month는 청구 기간의 일별 최고 용량 평균입니다. 현재 계정의 요금제와 GB-month는 Cloudflare에서 확인하세요.</p>
+      <p className="muted">일일·월간 집계는 UTC 기준입니다. 경고 기준은 무료 참고 한도의 70%와 90%입니다. R2 현재 용량은 파일 크기의 합계이며, 청구 GB-month는 기간 내 일별 최고 용량의 평균입니다. 무료 저장량 기준은 R2 Standard 월 10 GB-month, D1 계정 전체 5 GB입니다.</p>
       <details><summary>파일 유형별 및 장비별 등록 파일 용량</summary>
         <h4>파일 유형별</h4>
         <ul>{data.groups.map(row => <li key={row.kind}>{kinds[row.kind] ?? row.kind} · {row.count}개 · {storage(row.bytes)}</li>)}</ul>

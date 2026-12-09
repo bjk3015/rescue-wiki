@@ -20,8 +20,8 @@ const staging = {
 }
 const production = {
   ...staging, mode: 'production', databaseId: '22222222-2222-4222-a222-222222222222',
-  publicOrigin: 'https://rescue-wiki-production.isolated-fixture.workers.dev',
-  adminOrigin: 'https://rescue-wiki-production.isolated-fixture.workers.dev',
+  publicOrigin: 'https://info.isolated-fixture.workers.dev',
+  adminOrigin: 'https://info.isolated-fixture.workers.dev',
   accessAudience: '3'.repeat(64), turnstileSiteKey: 'another-isolated-fixture-key',
 }
 

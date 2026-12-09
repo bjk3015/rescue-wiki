@@ -1,4 +1,4 @@
-/* global document, window, fetch, URL, URLSearchParams, getComputedStyle */
+/* global document, window, fetch, URL, URLSearchParams, getComputedStyle, Response, DOMException */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import process from 'node:process'
@@ -9,6 +9,7 @@ import { startAdminHarness } from './fixtures/admin-harness.mjs'
 import { createHash } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import { pdf, photo, seedPublicEquipment } from './fixtures/public-equipment.mjs'
+import { readAnalytics } from '../worker/usage-analytics.ts'
 
 test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한다', async () => {
   const { url, env, token, close } = await startAdminHarness({operations:true})
@@ -31,10 +32,16 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
     const publicApi = '/api/insights'
     const draft = {title:'게시판 화면 검증용 게시글',categoryId:'technique',document:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'검색 검증 예제입니다.'}]}]}}
     await call('/api/admin/usage',401)
+    await call('/api/admin/usage',401,{method:'POST'})
+    const withoutCsrf = await fetch(new URL('/api/admin/usage',url),{method:'POST',headers:{Origin:origin,'Cf-Access-Jwt-Assertion':auth}})
+    assert.equal(withoutCsrf.status,403)
     await call(api,401)
     const usage = await (await call('/api/admin/usage',200,{admin:true})).json()
     assert.equal(usage.r2.bytes,0)
     assert.equal(usage.analytics,null)
+    assert.equal(usage.analyticsDiagnostics[0].status,'not_configured')
+    const refreshed = await (await call('/api/admin/usage',200,{admin:true,method:'POST'})).json()
+    assert.equal(refreshed.lastAnalyticsSuccessAt,null)
     const {id} = await (await call(api,201,{admin:true,method:'POST',body:draft})).json()
     await call(publicApi + '/' + id,404)
     const {id:asset} = await (await call(api + '/' + id + '/files',201,{admin:true,method:'POST',bytes:photo})).json()
@@ -87,6 +94,12 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
         }
       }
     }
+    await page.goto(new URL('/admin',url).href)
+    await page.waitForFunction(()=>document.body.innerText.includes('Analytics 비밀값과 계정 설정을 확인하세요.'))
+    const refreshResponse = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/admin/usage' && response.request().method() === 'POST')
+    await page.locator('::-p-aria(사용량 새로고침)').click()
+    assert.equal((await refreshResponse).status(),200)
     await page.goto(new URL('/admin/insights?id=' + id,url).href)
     await page.waitForSelector('input[type=file]')
     async function selectPhoto(type, minWidth) {
@@ -135,6 +148,74 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
     await browser.close()
     await close()
   }
+})
+
+test('사용량 오류·부분 응답, D1 동시 조회 제한과 정상 집계 캐시를 검증한다', async t => {
+  const {env,close} = await startAdminHarness()
+  t.after(close)
+  const db = () => env.DB.withSession('first-primary')
+  const bindings = {CF_ANALYTICS_TOKEN:'isolated-analytics-secret',CF_ANALYTICS_ACCOUNT:'1'.repeat(32),
+    CF_ANALYTICS_SCRIPT:'analytics-worker',CF_ANALYTICS_DATABASE:'analytics-database',CF_ANALYTICS_BUCKET:'analytics-bucket'}
+  const start = Date.parse('2026-12-09T04:00:00Z')
+  const attempt = (ms,manual=false) => readAnalytics(db(),bindings,manual,start+ms)
+  const successAt = (ms) => new Date(start+ms).toISOString()
+  const states = result => result.analyticsDiagnostics.map(row=>row.status)
+  const data = (groups, errors) => Response.json({data:{viewer:{accounts:[groups]}},errors})
+  const workers = [{sum:{requests:8},quantiles:{cpuTimeP95:2500},max:{cpuTime:3000,memoryUsageBytes:7000000}}]
+  const d1 = [{sum:{rowsRead:4,rowsWritten:0}}]
+  const r2 = [{sum:{requests:1},dimensions:{actionType:'PutObject'}},{sum:{requests:2},dimensions:{actionType:'GetObject'}}]
+  let mode = 'initial'
+  const calls = []
+  const actualFetch = globalThis.fetch
+  const fixtures = new Map([['workersInvocationsAdaptive','workers'],['d1AnalyticsAdaptiveGroups','d1'],
+    ['r2OperationsAdaptiveGroups','r2'],['browserRenderingBrowserTimeUsageAdaptiveGroups','browser']])
+  t.mock.method(globalThis,'fetch',async (url,init) => {
+    if (url !== 'https://api.cloudflare.com/client/v4/graphql') return actualFetch(url,init)
+    const {query,variables} = JSON.parse(init.body)
+    const dataset = [...fixtures].find(([field])=>query.includes(field))?.[1]
+    calls.push(dataset)
+    assert.equal(variables.account,bindings.CF_ANALYTICS_ACCOUNT)
+    if (mode === 'initial' && dataset === 'workers')
+      return Response.json({errors:[{message:'Authentication error: private upstream detail'}]},{status:403})
+    if (mode === 'initial' && dataset === 'd1')
+      return data({account:d1,site:null},[{message:'Access denied: private upstream detail',extensions:{code:'FORBIDDEN'}}])
+    if (mode === 'manual' && dataset === 'workers') return new Response('private upstream detail')
+    if (mode === 'manual' && dataset === 'd1') return new Response('private upstream detail',{status:403})
+    if (mode === 'manual' && dataset === 'r2') return data({},[{message:'query validation: private upstream detail'}])
+    if (mode === 'manual' && dataset === 'browser') return new Response(null,{status:429})
+    if (dataset === 'browser' && mode === 'recovered') throw new DOMException('private upstream detail','TimeoutError')
+    if (dataset === 'browser') return data({account:[]})
+    const rows = {workers,d1,r2}[dataset]
+    return data({account:rows,site:rows})
+  })
+  const initial = await attempt(0)
+  assert.deepEqual(states(initial),['authentication','permission','ok','no_data'])
+  assert.equal(initial.analytics.account.rowsWritten,0)
+  assert.equal(initial.analytics.site.rowsRead,null)
+  assert.equal(initial.analytics.site.classB,2)
+  assert.equal(initial.lastAnalyticsSuccessAt,null)
+  assert.equal((await attempt(29_999,true)).refreshStatus,'rate_limited')
+  assert.equal(calls.length,4)
+  mode = 'recovered'
+  const retries = await Promise.all([attempt(30_000),attempt(30_000)])
+  assert.deepEqual(calls.slice(4).sort(),['browser','d1','workers'])
+  const recovered = retries.find(result=>result.lastAnalyticsSuccessAt===successAt(30_000))
+  assert.ok(recovered)
+  assert.deepEqual(states(recovered),['ok','ok','ok','timeout'])
+  assert.equal(recovered.analytics.site.cpuP95,2500)
+  await attempt(299_999)
+  assert.deepEqual(calls.slice(7),['browser'])
+  await attempt(329_999)
+  assert.deepEqual(calls.slice(8).sort(),['browser','r2'])
+  mode = 'manual'
+  const manual = await attempt(359_999,true)
+  assert.equal(manual.refreshStatus,'refreshed')
+  assert.deepEqual(calls.slice(10).sort(),['browser','d1','r2','workers'])
+  assert.deepEqual(states(manual),['invalid_response','permission','graphql','rate_limit'])
+  assert.equal(manual.lastAnalyticsSuccessAt,successAt(329_999))
+  assert.equal(await env.DB.prepare("SELECT count(*) AS n FROM site_settings WHERE key='cloudflare-usage-cache'").first('n'),1)
+  const cache = await env.DB.prepare("SELECT value_json FROM site_settings WHERE key='cloudflare-usage-cache'").first('value_json')
+  assert.doesNotMatch(JSON.stringify(manual)+cache,/isolated-analytics-secret|private upstream detail|Authorization/i)
 })
 
 const draftDocument = (...content) => ({type:'doc',content})

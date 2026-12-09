@@ -54,8 +54,8 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
   if (/^\/api\/admin\/backup(?:\/|$)/.test(path)) return await adminBackup(db,env.FILES,request,path) ?? problem(404,'백업 경로를 찾을 수 없습니다.')
   const operations = await adminOperations(db, env, request, url, identity.sub, path)
   if (operations) return operations
+  if (path === '/api/admin/usage' && (method === 'GET' || method === 'POST')) return usage(db, env, method === 'POST')
   if (method === 'GET') {
-    if (path === '/api/admin/usage') return usage(db,env)
     if (path === '/api/admin/session') return json(identity)
     if (path === '/api/admin/files') return listAssets(db, url.searchParams)
     if (path === '/api/admin/dashboard') return dashboard(db)

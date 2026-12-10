@@ -29,7 +29,7 @@ Cloudflare 검증 시 확인할 항목과 실제 기기 검사 순서는 [인수
 
 승인된 환경의 Cloudflare 대시보드에서 별도 API 토큰을 만든다. **Account → Account Analytics → Read** 권한 한 개와 해당 계정만 리소스로 지정한다. 대상 Worker의 **Settings → Variables and Secrets**에서 **Secret** 유형으로 `CF_ANALYTICS_TOKEN`을 등록하거나, `npm run release -- secret staging 터미널에_표시된_대상확인값 CF_ANALYTICS_TOKEN`을 실행하고 프롬프트에 값을 넣는다. 배포 스크립트가 대상 계정·Worker·D1·R2를 검증 설정에서 연결한다. 토큰은 배포용 토큰 및 소스와 분리한다. [Cloudflare Analytics 시작하기](https://developers.cloudflare.com/analytics/graphql-api/getting-started/)
 
-선택적으로 `cloudflare.staging.local`의 `uploadStorageLimitBytes`에 양의 정수 바이트를 지정한다. 장비 사진·원본 PDF, 공통 참고자료 PDF, 인사이트 사진은 D1에서 현재 등록 합계와 신규 크기를 비교하는 같은 쓰기로 용량을 확보한다. 대기 상태도 합계에 들어간다. 생성 PDF와 기존 자료는 다음 업로드의 합계에 반영된다. 백업 객체와 Cloudflare 청구량은 계정 사용량에서 별도로 확인한다.
+선택적으로 해당 환경의 `cloudflare.<환경>.local`에 `uploadStorageLimitBytes`를 양의 정수 바이트로 지정한다. 실제 운영 한도값은 운영 공개 전에 확정한다. 장비 사진·원본 PDF, 공통 참고자료 PDF, 인사이트 사진은 D1에서 현재 등록 합계와 신규 크기를 비교하는 같은 쓰기로 용량을 확보한다. 대기 상태도 합계에 들어간다. 생성 PDF와 기존 자료는 다음 업로드의 합계에 반영된다. 백업 객체와 Cloudflare 청구량은 계정 사용량에서 별도로 확인한다.
 
 Cloudflare GraphQL에서 환경 필터와 계정 전체를 구분해 UTC 일일 Workers HTTP 호출·CPU·메모리, D1 행 및 월간 R2 Standard 작업을 조회한다. 환경의 PDF 시간은 앱 작업 기록이고 Browser Run 계정 총량은 Analytics 지표다. 권한·데이터 부족으로 계산할 수 없는 값은 조회 불가로 표시한다. 70%부터 주의, 90%부터 경고를 표시한다. R2 현재 바이트는 버킷 목록의 합계다. 청구 GB-month는 일별 최고 용량을 청구 기간에 걸쳐 평균낸 값이며 연결된 Cloudflare 청구 페이지에서 확인한다.
 

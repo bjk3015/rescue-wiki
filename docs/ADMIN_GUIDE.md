@@ -8,11 +8,11 @@
 2. **대표사진**에서 승인된 JPG·PNG와 사진 설명을 넣습니다. **제원표**에는 단위와 출처를 확인한 값을 한 줄씩 추가합니다. 다른 장비의 제원표를 복사했으면 각 값을 해당 모델의 공식 설명서와 대조하세요. [대표사진](screenshots/content-cover-desktop-light.png) · [제원표](screenshots/content-specs-desktop-light.png)
 3. **사용방법**, **점검 및 정비방법**, **주의사항** 편집기에 내용을 입력합니다. 제목, 목록, 표와 본문 사진을 사용해 구역을 정리합니다. **시연영상**에는 출처와 유튜브 원본 링크를 입력하고, **관련 자료**에는 배포 승인을 받은 PDF와 출처를 등록합니다. PDF 직접 업로드는 원본 파일을 보관합니다. PDF 생성은 작성한 웹 문서를 인쇄용으로 변환합니다. [문서 편집](screenshots/content-editor-desktop-light.png) · [시연영상](screenshots/content-videos-desktop-light.png) · [PDF 등록](screenshots/content-pdf-track-desktop-light.png)
 4. 여러 장비가 함께 쓰는 PDF는 **공통 참고자료**에 등록합니다. 자료를 공개한 뒤 본문 편집기의 **각주**에서 해당 자료를 선택합니다. 참고자료 교체는 다른 장비의 각주에도 영향을 주므로 게시 전 연결된 자료를 확인하세요. [참고자료 화면](screenshots/pdf-step38-reference-management.png) · [각주 삽입](screenshots/pdf-step38-footnote-editor.png)
-5. 화면의 저장 상태가 완료됐는지 확인합니다. 저장에 실패하면 현재 탭의 입력을 먼저 복사하거나 재시도하세요. 로그인 만료 안내가 표시되면 다시 로그인하고 입력을 확인합니다. 다른 담당자가 먼저 수정한 경우에는 자신의 입력을 복사한 뒤 최신 내용을 열어 변경 사항을 합칩니다. 게시된 버전은 새 수정본을 게시할 때까지 공개됩니다. [미리보기 화면](screenshots/content-preview-desktop-light.png)
+5. **지금 저장**을 누르고 저장 완료를 확인합니다. 파일 업로드 후 문서 연결도 저장합니다. 저장에 실패하면 현재 탭의 입력을 먼저 복사하거나 재시도하세요. 로그인 만료 안내가 표시되면 다시 로그인하고 입력을 확인합니다. 다른 담당자가 먼저 수정한 경우에는 자신의 입력을 복사한 뒤 최신 내용을 열어 변경 사항을 합칩니다. 게시된 버전은 새 수정본을 게시할 때까지 공개됩니다. [미리보기 화면](screenshots/content-preview-desktop-light.png)
 
 ## 검토, 게시, QR 인쇄
 
-**자료 관리**에서 사진과 PDF의 출처, 저작권, 개인정보 및 외부 공개 가능 여부를 확인하고 공개를 승인합니다. 개별·통합 **PDF 생성**을 실행하고 사용자 화면과 PDF 미리보기에서 쪽번호, 사진, 표, 각주와 QR을 대조합니다. 수정본의 검토가 끝나면 **게시**를 누르고, 로그인하지 않은 창에서 공개 장비와 파일을 다시 엽니다. [자료 관리](screenshots/content-materials-desktop-light.png) · [PDF 생성](screenshots/pdf-step38-generation.png) · [게시 검토](screenshots/pdf-step38-publishing-review.png)
+**자료 관리**에서 출처, 저작권, 개인정보 및 외부 공개 가능 여부를 확인합니다. 파일은 업로드 검증 후 게시에 사용할 수 있습니다. **게시 및 통합 PDF → 사용자 화면 검토**에서 공개 자료를 확인하고 확인란에 체크한 뒤 **검토한 수정본 게시**를 누릅니다. 로그인하지 않은 창에서 공개 장비와 연결 파일을 다시 엽니다. 통합 PDF는 필요할 때 별도로 생성하며, 미리보기에서 쪽번호·사진·표·각주·QR을 대조합니다. [현재 게시 절차](PDF.md)
 
 **QR코드** 화면에서 공개 장비를 선택하고 PNG·SVG 또는 A4 라벨을 내려받습니다. 운영 주소를 확인하고 실제 크기로 시험 인쇄한 뒤 스마트폰 카메라로 읽어 봅니다. 검증용 QR과 비공개 장비의 QR은 현장에 부착하지 않습니다. 기존 장비를 편집하거나 이전 버전으로 돌아가도 같은 주소를 사용합니다. [QR 발급 화면](screenshots/ops-qr-desktop.png) · [A4 라벨 화면](screenshots/ops-qr-print-desktop.png)
 

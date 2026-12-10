@@ -5,8 +5,10 @@
 ## 새 작업 시작
 
 1. 최신 `main`과 열린 PR을 확인한다. [AGENTS.md](../AGENTS.md), [README](../README.md), [요구사항](REQUIREMENTS.md), [단계별 로드맵](ROADMAP.md), [인수 검증표](ACCEPTANCE.md)를 읽는다.
-2. STEP 5-2 준비 변경의 반영 여부를 확인한다. 기존 기능 기준은 `c548132`(PR #15)이며 CI를 통과했다. 운영 Worker 이름을 `info`로 정한 `7b7aec3`은 이 문서와 같은 PR에서 검토한다.
+2. STEP 5-2 준비 변경의 반영 여부를 확인한다. 기존 기능 기준은 `c548132`(PR #15)이며 CI를 통과했다. 운영 Worker 이름을 `info`로 정한 `7b7aec3`과 인수인계 변경은 [PR #16](https://github.com/bjk3015/rescue-wiki/pull/16)에서 확인한다.
 3. Node.js 24에서 `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build`, `npm run check`로 로컬 검증한다. PR과 `main`의 GitHub Actions 결과도 확인한다. [기존 main CI](https://github.com/bjk3015/rescue-wiki/actions/runs/48239631459)
+
+기능 판단은 [요구사항](REQUIREMENTS.md)과 [UI 설계](DESIGN.md)를, 관리자 작업은 [관리자 안내](ADMIN_GUIDE.md)를 따른다. 로드맵과 스크린샷에 남아 있는 과거 단계 화면은 당시 검증 기록이다.
 
 ## 환경과 배포 상태
 

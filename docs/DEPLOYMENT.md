@@ -54,7 +54,7 @@ npm run release -- deploy staging '대상확인값'
 
 운영 주소는 `https://info.rescuewiki.workers.dev`, 검증 주소는 `https://rescue-wiki-staging.rescuewiki.workers.dev`를 사용한다. 검증 결과와 남은 제약을 사용자에게 보고한다. 운영 주소·데이터·관리자·요금·복구 계획을 확인하고 별도 최종 승인을 받은 다음 같은 순서로 `production` 대상에 적용한다. 검증 DB·R2와 시험용 QR을 운영으로 복사하지 않는다. 운영 자료 반영 직전과 마이그레이션 직전에 [전체 백업](BACKUP.md)을 완료한다. 적용한 Git 커밋, 이전/새 Worker 버전, D1 마이그레이션 파일명과 적용 시각, R2 버킷 및 검증 결과를 인수인계 기록에 남긴다.
 
-정식 주소는 기존 관리 도메인의 하위 도메인 또는 등록·갱신 비용이 있는 새 도메인을 비교한 뒤 확정한다. Wrangler가 Custom Domain을 연결하려면 승인된 Cloudflare 영역이 필요하다. 확정 주소는 장비 상세·인쇄 QR·개별/통합 PDF 안의 QR·참고자료 연결·Access·Turnstile에 함께 적용한다. 주소가 바뀌면 장비 슬러그를 보존하고 이전 호스트의 인증서와 서비스 또는 HTTPS 리디렉션을 유지한다. 다시 생성한 PDF와 새 QR 라벨을 사용하며 이미 인쇄된 QR은 이전 주소가 살아 있어야 연결된다.
+현재 운영 주소 결정은 이 문서의 확정된 `workers.dev` 호스트를 기준으로 한다. 향후 Custom Domain으로 변경하려면 승인된 Cloudflare 영역과 별도 전환 검토가 필요하다. 확정 주소는 장비 상세·인쇄 QR·개별/통합 PDF 안의 QR·참고자료 연결·Access·Turnstile에 함께 적용한다. 주소가 바뀌면 장비 슬러그를 보존하고 이전 호스트의 인증서와 서비스 또는 HTTPS 리디렉션을 유지한다. 다시 생성한 PDF와 새 QR 라벨을 사용하며 이미 인쇄된 QR은 이전 주소가 살아 있어야 연결된다.
 
 장애 때는 Workers의 **Deployments**에서 정상 Worker 버전을 확인하고 DB 스키마와 호환되면 그 버전으로 되돌린다. D1 변경이 원인이면 별도 복구 DB와 R2를 준비해 데이터와 파일을 대조하고 승인 후 바인딩을 전환한다. Worker 버전 롤백과 데이터 복원은 개별 절차다. [Worker 롤백](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
 

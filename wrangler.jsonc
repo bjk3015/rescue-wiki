@@ -31,7 +31,7 @@
       "vars": {"DEPLOYMENT_MODE": "staging"}
     },
     "production": {
-      "name": "rescue-wiki-production",
+      "name": "info",
       "d1_databases": [{"binding": "DB", "database_name": "rescue-wiki-production", "database_id": "00000000-0000-0000-0000-000000000003"}],
       "r2_buckets": [{"binding": "FILES", "bucket_name": "rescue-wiki-production"}],
       "browser": {"binding": "BROWSER"},

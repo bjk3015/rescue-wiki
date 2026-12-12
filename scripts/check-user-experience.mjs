@@ -91,10 +91,10 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
           }))
           assert.ok(layout.documentWidth <= width,JSON.stringify({width,path,layout}))
           if (path === '/insights') {
-            assert.equal(await page.locator('#suggestion').count(),0)
-            await page.getByRole('button',{name:'구조지식 건의하기'}).click()
+            assert.equal(await page.$('#suggestion'),null)
+            await page.click('.insight-heading button')
             await page.waitForSelector('#suggestion')
-            await page.getByRole('button',{name:'닫기'}).click()
+            await page.click('.suggestion-panel > button')
           }
           if (path === '/') {
             assert.equal(layout.columns,width >= 768 ? 4 : 2)

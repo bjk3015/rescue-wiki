@@ -12,9 +12,11 @@ const invariant = (condition, message) => { if (!condition) throw new Error(mess
 export async function restoreBackup(file, apply = false) {
   invariant((await stat(file)).size <= backupLimit,'백업 크기 한도를 초과했습니다.')
   const archive = JSON.parse(await readFile(file,'utf8'))
-  invariant(archive?.version === backupVersion && [5, 6, 7, 8, backupSchema].includes(archive.schema) && Number.isFinite(Date.parse(archive.createdAt)), '백업 형식 또는 스키마 버전이 일치하지 않습니다.')
+  invariant(archive?.version === backupVersion && [5, 6, 7, 8, 9, backupSchema].includes(archive.schema) && Number.isFinite(Date.parse(archive.createdAt)), '백업 형식 또는 스키마 버전이 일치하지 않습니다.')
   const added = ['insight_revisions','insight_publications','asset_removals']
-  const sourceTables = backupTables.filter(table=>(archive.schema>=9 || !table.startsWith('measurement_'))
+  const deviceTables = ['measurement_org_units','measurement_lookup_values','measurement_devices','measurement_schedules','measurement_device_events','measurement_audit_log']
+  const sourceTables = backupTables.filter(table=>(archive.schema>=10 || !deviceTables.includes(table))
+    && (archive.schema>=9 || !table.startsWith('measurement_'))
     && (archive.schema>=7 || (!added.includes(table) && (archive.schema===6 || !table.startsWith('insight_')))))
   invariant(Object.keys(archive.tables).length === sourceTables.length && sourceTables.every(table => Array.isArray(archive.tables[table]) && archive.tables[table].length <= 2000), '백업 테이블 목록이 일치하지 않습니다.')
   if (archive.schema === 5) archive.tables.pdf_generation_jobs = archive.tables.pdf_generation_jobs.map(row => ({...row,layout_version:1}))
@@ -45,7 +47,8 @@ export async function restoreBackup(file, apply = false) {
     const triggers = (await db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' ORDER BY name").all()).results
     const statements = [db.prepare('PRAGMA defer_foreign_keys=ON'),
       ...triggers.map(trigger => db.prepare(`DROP TRIGGER "${trigger.name.replaceAll('"','""')}"`)),
-      db.prepare('DELETE FROM categories'), ...(archive.schema === 5 ? [] : [db.prepare('DELETE FROM insight_categories')])]
+      db.prepare('DELETE FROM categories'), ...(archive.schema === 5 ? [] : [db.prepare('DELETE FROM insight_categories')]),
+      ...(archive.schema >= 10 ? [db.prepare('DELETE FROM measurement_lookup_values'),db.prepare('DELETE FROM measurement_org_units')] : [])]
     for (const table of sourceTables) {
       const keys = (await db.prepare(`PRAGMA table_xinfo(${table})`).all()).results.filter(column => column.hidden === 0).map(column => column.name)
       for (const row of archive.tables[table]) {

@@ -46,3 +46,4 @@ jobs:
       - run: npm run check:measurements
         env:
           CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      - run: npm run check:devices

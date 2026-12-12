@@ -54,11 +54,11 @@ function parseDevice(input:Record<string,unknown>) {
 }
 async function validChoices(db:D1DatabaseSession, fields:NonNullable<ReturnType<typeof parseDevice>>,previous?:Device) {
  const checks=await db.batch([
-  db.prepare('SELECT 1 FROM measurement_models WHERE id=? AND deleted_at IS NULL').bind(fields.modelId),
+  db.prepare('SELECT 1 FROM measurement_models WHERE id=? AND (deleted_at IS NULL OR id=?)').bind(fields.modelId,previous?.modelId??''),
   db.prepare("SELECT 1 FROM measurement_org_units WHERE id=? AND unit_type='station' AND (active=1 OR id=?)").bind(fields.stationId,previous?.stationId??''),
   db.prepare("SELECT 1 FROM measurement_org_units WHERE id=? AND parent_id=? AND unit_type='department' AND (active=1 OR id=?)").bind(fields.departmentId,fields.stationId,previous?.departmentId??''),
-  ...kinds.map((kind,index)=>db.prepare('SELECT 1 FROM measurement_lookup_values WHERE id=? AND kind=? AND (active=1 OR id=?)')
-   .bind([fields.classificationId,fields.statusId,fields.typeId][index],kind,previous?[previous.classificationId,previous.statusId,previous.typeId][index]:'')),
+  ...kinds.map((kind,index)=>db.prepare('SELECT 1 FROM measurement_lookup_values WHERE id=? AND kind=? AND (scope_station_id IS NULL OR scope_station_id=?) AND (active=1 OR id=?)')
+   .bind([fields.classificationId,fields.statusId,fields.typeId][index],kind,fields.stationId,previous?[previous.classificationId,previous.statusId,previous.typeId][index]:'')),
  ])
  return checks.every(result=>result.results.length===1)
 }

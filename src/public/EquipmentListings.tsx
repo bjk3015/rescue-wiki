@@ -1,3 +1,4 @@
+import { BackButton } from './BackButton'
 import { EmptyState } from '../components/EmptyState'
 import type { CategoryListing, EquipmentList } from '../../shared/public-equipment'
 import { EquipmentResults } from './EquipmentResults'
@@ -30,6 +31,7 @@ export function SearchResults({ query }: { query: string }) {
   const result = usePublicData<EquipmentList>(`/api/equipment?${new URLSearchParams({ q: query })}`)
   return (
     <section className="public-stack">
+      <BackButton />
       <div className="card hero"><h1>통합 검색</h1><SearchForm query={query} /></div>
       {query ? <>
         <h2>‘{query}’ 검색 결과</h2>
@@ -49,6 +51,7 @@ export function CategoryResults({ path }: { path: string }) {
   const current = trail[trail.length - 1]
   return (
     <section className="public-stack">
+      <BackButton fallback="/" />
       <nav aria-label="분류 경로">
         <ol className="category-trail">
           <li><a href="/">구조장비(03)</a></li>

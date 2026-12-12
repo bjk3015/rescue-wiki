@@ -26,7 +26,7 @@ export function HomePage() {
         <SearchForm />
       </section>
       <section className="categories" aria-labelledby="equipment-heading">
-        <h2 id="equipment-heading"><LayoutGrid size={21} aria-hidden="true" /> 구조장비(03)</h2>
+        <h2 id="equipment-heading"><LayoutGrid size={21} aria-hidden="true" /> 구조장비</h2>
         <ul className="category-grid">
           {equipmentCategories.map(({ code, name }) => {
             const Icon = categoryIcons[code]

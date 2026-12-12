@@ -80,7 +80,7 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
         await page.setViewport({width,height:950})
         for (const [path,selector,label] of [
           ['/','.category-grid','home'],['/admin','.usage-grid','dashboard'],
-          ['/insights','#suggestion','insights'],['/admin/insights?id=' + id,'.content-editable','editor'],
+          ['/insights','.insight-heading','insights'],['/admin/insights?id=' + id,'.content-editable','editor'],
         ]) {
           await page.goto(new URL(path,url).href)
           await page.waitForSelector(selector,{timeout:10000})
@@ -90,6 +90,12 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
             siteWidth:document.querySelector('main').getBoundingClientRect().width,
           }))
           assert.ok(layout.documentWidth <= width,JSON.stringify({width,path,layout}))
+          if (path === '/insights') {
+            assert.equal(await page.locator('#suggestion').count(),0)
+            await page.getByRole('button',{name:'구조지식 건의하기'}).click()
+            await page.waitForSelector('#suggestion')
+            await page.getByRole('button',{name:'닫기'}).click()
+          }
           if (path === '/') {
             assert.equal(layout.columns,width >= 768 ? 4 : 2)
             if (width >= 1280) assert.ok(layout.siteWidth > 1080)

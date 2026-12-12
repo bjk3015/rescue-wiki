@@ -24,7 +24,8 @@
     "release": "node scripts/release.mjs",
     "backup:full": "node scripts/backup-full.mjs",
     "check:experience": "node --experimental-strip-types --test scripts/check-user-experience.mjs scripts/check-usage-runtime.mjs",
-    "check": "npm run check:data && npm run check:public && npm run check:admin && npm run check:content && npm run check:pdf && npm run check:operations && npm run check:readiness && npm run check:experience"
+    "check": "npm run check:data && npm run check:public && npm run check:admin && npm run check:content && npm run check:pdf && npm run check:operations && npm run check:readiness && npm run check:experience && npm run check:measurements",
+    "check:measurements": "node --test scripts/check-measurements.mjs"
   },
   "dependencies": {
     "@cloudflare/puppeteer": "2.0.1",

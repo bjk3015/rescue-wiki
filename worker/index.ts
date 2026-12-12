@@ -3,6 +3,7 @@ import { pruneViewWindows, publicOperations, verifyChallenge, type ChallengeVeri
 import { publicReference } from './references'
 import { adminHandler, adminPath, type Env } from './admin'
 import { json, publicRequest } from './public-equipment'
+import { publicMeasurements } from './measurements'
 
 export function createWorker(admin = adminHandler(), verify: ChallengeVerifier = verifyChallenge): ExportedHandler<Env> {
   return {
@@ -22,6 +23,10 @@ export function createWorker(admin = adminHandler(), verify: ChallengeVerifier =
       if (url.pathname === '/api/settings' || /\/(view|corrections)$/.test(url.pathname) && url.pathname.startsWith('/api/equipment/')) {
         try { return await publicOperations(request, url, env, verify) }
         catch { return json({ error: '요청을 처리할 수 없습니다.' }, 503) }
+      }
+      if (/^\/api\/measurements\//.test(url.pathname)) {
+        try { return await publicMeasurements(request,url,env) }
+        catch (error) { console.error('Measurement request failed',error); return json({error:'Service Unavailable'},503) }
       }
       const known = /^\/api\/(?:health$|equipment(?:\/|$)|categories\/|files\/|references\/)/.test(url.pathname)
       if (!known) return json({ error: 'Not Found' }, 404)

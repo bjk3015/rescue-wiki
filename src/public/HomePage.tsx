@@ -44,6 +44,11 @@ export function HomePage() {
           })}
         </ul>
       </section>
+      <section className="categories" aria-labelledby="measurement-heading">
+        <h2 id="measurement-heading"><LayoutGrid size={21} aria-hidden="true" /> 측정장비</h2>
+        <ul className="category-grid"><li><a className="card category-card" href="/measurements"><span className="category-name">측정장비 정보</span><ArrowUpRight size={17} aria-hidden="true" /></a></li>
+          <li><a className="card category-card" href="/measurements/calibration"><span className="category-name">검·교정 관리 <span className="badge">준비 중</span></span><ArrowUpRight size={17} aria-hidden="true" /></a></li></ul>
+      </section>
       <a className="card insight-banner" href="/insights">
         <span><strong>구조 인사이트</strong><span>구조기술·현장 노하우·전문지식</span></span>
         <ArrowUpRight aria-hidden="true" />

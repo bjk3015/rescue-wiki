@@ -1,3 +1,4 @@
+import { MeasurementList, MeasurementDetail, CalibrationPending } from './MeasurementPage'
 import { InsightsPage } from './InsightsPage'
 import { FavoritesPage } from './VisitorTools'
 import { ReferencePage } from './ReferencePage'
@@ -7,6 +8,10 @@ import { EquipmentPage } from './EquipmentPage'
 import { searchPath } from './public-paths'
 
 export function PublicPage({ path, query }: { path: string; query: string }) {
+  if (path === '/measurements') return <MeasurementList />
+  if (path === '/measurements/calibration') return <CalibrationPending />
+  const measurement = /^\/measurements\/models\/([a-z0-9-]+)$/.exec(path)
+  if (measurement) return <MeasurementDetail slug={measurement[1]} />
   const insight = /^\/insights(?:\/([a-z0-9-]+))?$/.exec(path)
   if (insight) return <InsightsPage id={insight[1]} />
   if (path === '/favorites') return <FavoritesPage />

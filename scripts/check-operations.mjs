@@ -85,6 +85,7 @@ test('운영 편의 기능과 격리 백업 복원', {timeout:140000}, async t =
   assert.equal((await restoreBackup(file,true)).verified,true)
   const legacySeven=structuredClone(archive)
   legacySeven.schema=7
+  for (const table of Object.keys(legacySeven.tables).filter(table => table.startsWith('measurement_'))) delete legacySeven.tables[table]
   for (const asset of legacySeven.tables.assets) delete asset.validation_version
   for (const job of legacySeven.tables.pdf_generation_jobs) {
     delete job.input_hash

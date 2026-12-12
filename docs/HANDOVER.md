@@ -1,11 +1,11 @@
 # 구조위키 개발·운영 인수인계
 
-기준일은 2026-12-11(한국시간)이다. GitHub 저장소 `bjk3015/rescue-wiki`를 개발 기준으로 사용한다. 이 문서와 연결된 문서를 읽으면 새 Chat이나 Work에서도 이전 대화 없이 이어갈 수 있다. 기존 개발 대화는 보관하고 현재 지정된 WORK 대화방을 협업 창구로 사용한다.
+기준일은 2026-12-12(한국시간)이다. GitHub 저장소 `bjk3015/rescue-wiki`를 개발 기준으로 사용한다. 이 문서와 연결된 문서를 읽으면 새 Chat이나 Work에서도 이전 대화 없이 이어갈 수 있다. 기존 개발 대화는 보관하고 현재 지정된 WORK 대화방을 협업 창구로 사용한다.
 
 ## 새 작업 시작
 
 1. 최신 `main`과 열린 PR을 확인한다. [AGENTS.md](../AGENTS.md), [README](../README.md), [요구사항](REQUIREMENTS.md), [단계별 로드맵](ROADMAP.md), [인수 검증표](ACCEPTANCE.md)를 읽는다.
-2. 운영 Worker 이름은 `info`다. 운영 주소 및 준비 설정은 [PR #16](https://github.com/bjk3015/rescue-wiki/pull/16)으로 `main`의 `beda7ee`에 반영됐고 [CI를 통과](https://github.com/bjk3015/rescue-wiki/actions/runs/48716644156)했다.
+2. 운영 Worker 이름은 `info`다. STEP 6-1 사용자 화면은 [PR #18](https://github.com/bjk3015/rescue-wiki/pull/18) 병합 커밋 `b821b95`에서 운영에 반영됐다. [PR #17](https://github.com/bjk3015/rescue-wiki/pull/17)의 운영 인수인계도 main에 병합됐다.
 3. Node.js 24에서 `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build`, `npm run check`로 로컬 검증한다. PR과 `main`의 GitHub Actions 결과도 확인한다. [기존 main CI](https://github.com/bjk3015/rescue-wiki/actions/runs/48239631459)
 
 기능 판단은 [요구사항](REQUIREMENTS.md)과 [UI 설계](DESIGN.md)를, 관리자 작업은 [관리자 안내](ADMIN_GUIDE.md)를 따른다. 로드맵과 스크린샷에 남아 있는 과거 단계 화면은 당시 검증 기록이다.
@@ -15,8 +15,8 @@
 | 항목 | 검증 | 운영 |
 | --- | --- | --- |
 | 공개 주소 | `https://rescue-wiki-staging.rescuewiki.workers.dev` | `https://info.rescuewiki.workers.dev` |
-| Worker | `rescue-wiki-staging`, 활성 버전 `db4e3b07-3826-449c-9804-b372e1f1d324` | `info`, 활성 버전 `7fed45b1-4e13-43f1-b2bb-35a6a774be7d` |
-| D1 / R2 | 모두 `rescue-wiki-staging`. 시험 자료와 이력 유지 | 모두 `rescue-wiki-production`. D1 마이그레이션 0001~0009 적용, 장비·인사이트·파일 0건 확인. R2 공개 접근 비활성화 |
+| Worker | `rescue-wiki-staging`, 활성 버전 `fb151f8e-64a6-4745-94d6-c43c58c3e5fb` | `info`, 활성 버전 `ede67a19-c7e8-4257-b2ca-48325db39fc5` |
+| D1 / R2 | 모두 `rescue-wiki-staging`. 시험 자료와 이력 유지 | 모두 `rescue-wiki-production`. D1 마이그레이션 0001~0009 적용. STEP 6-1 배포 후 장비 2건·게시 연결 1건·생성 PDF 1건 유지, R2 공개 접근 비활성화 |
 | Access / Turnstile | 새 호스트의 관리자 경로 4개, 기존 이메일 정책과 위젯 호스트 확인 | 전용 Access 앱과 Turnstile 위젯 구성 확인. 초기 이메일 목록은 검증환경과 동일 |
 | 검수 | 새 주소에서 공개 열람과 Access 로그인 확인. 수정 요청이 D1에 접수됨 | STEP 5-3 배포·실사용 검수 완료. 시험 장비 휴지통 이동, 시험 접수 2건 종결 |
 
@@ -24,7 +24,11 @@
 
 환경별 `cloudflare.staging.local`과 `cloudflare.production.local`은 [배포 절차](DEPLOYMENT.md)에 따라 실제 리소스 값으로 준비한다. Access는 각 호스트의 `/admin`, `/admin/*`, `/api/admin`, `/api/admin/*`를 보호한다. `PUBLIC_SITE_ORIGIN`, `ADMIN_ORIGIN`, Access 팀·AUD와 Turnstile 공개 키는 해당 환경과 일치해야 한다. Worker의 `ADMIN_EMAILS`, `TURNSTILE_SECRET`, `CORRECTION_RATE_SECRET`, `VIEW_RATE_SECRET` 및 최소 권한 `CF_ANALYTICS_TOKEN`은 Cloudflare Secret으로 관리한다. 비밀값, 관리자 이메일, 실제 백업 파일은 Git에 기록하지 않는다.
 
-## STEP 5-3 완료 상태와 다음 순서
+## STEP 6-1 운영 반영과 다음 순서
+
+2026-12-12 PR #17과 #18을 main에 병합했다. 병합 커밋 `b821b95`의 main CI가 통과했다. 운영 D1·R2 전체 백업을 무결성 검사하고 격리 복원했으며, 배포 dry-run 후 `info`를 `ede67a19`로 갱신했다. 배포 전후 장비 2건, 게시 연결 1건, 수정이력 2건, 수정 요청 1건, 건의 1건, 생성 PDF 1건, D1 마이그레이션 9개가 일치했다. 운영 Secret 5종과 Access 관리자 경로 4개·Allow 정책, Turnstile 호스트를 유지했다. 검증 Worker는 `fb151f8e`로 유지했다. 실제 운영 호스트의 새 UI와 관리자 기능은 사용자 브라우저 확인을 대기 중이다. STEP 6-2는 별도 설계 확정 후 진행한다.
+
+## STEP 5-3 완료 기록
 
 1. 운영 D1 33개 테이블과 마이그레이션 9개를 초기 백업하고 격리 복원했다. 운영 R2는 비공개이며 초기 객체는 0개였다. 검증용 자료는 운영에 복사하지 않았다.
 2. `main`의 `beda7ee`를 2026-12-11에 `info` 운영 호스트로 배포했다. 활성 버전의 운영 D1·R2·Browser Run 바인딩, 운영 주소와 Secret 5종의 이름을 확인했다.

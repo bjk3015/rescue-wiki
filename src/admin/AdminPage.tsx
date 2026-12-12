@@ -1,3 +1,4 @@
+import { MeasurementDetail } from '../public/MeasurementPage'
 import { MeasurementAdmin } from './MeasurementAdmin'
 import { UsagePanel } from './UsagePanel'
 import { InsightsAdmin } from './InsightsAdmin'
@@ -205,6 +206,7 @@ export function AdminPage({ url }: { url: URL }) {
   if (path === '/admin') content = <Dashboard />
   else if (path === '/admin/insights') content = <InsightsAdmin url={url} />
   else if (path === '/admin/measurements') content = <MeasurementAdmin />
+  else if (/^\/admin\/measurements\/[\w-]+\/preview$/.test(path)) content = <MeasurementDetail slug={path.split('/')[3]} adminId={path.split('/')[3]} />
   else if (/^\/admin\/measurements\/[\w-]+$/.test(path)) content = <MeasurementAdmin id={path.split('/').at(-1)} />
   else if (path === '/admin/equipment') content = <EquipmentList url={url} />
   else if (path === '/admin/equipment/new') content = <NewEquipment />

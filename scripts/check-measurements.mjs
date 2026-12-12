@@ -26,6 +26,8 @@ test('측정모델 임시저장, 게시, 공개 차단, 연계, 이력',async()=
   const created=await (await write('/api/admin/measurements/models',201,fields)).json()
   const id=created.id,base='/api/admin/measurements/models/'+id,publicPath='/api/measurements/models/'+id
   await call(publicPath,404)
+  await call(base+'/preview',401,{headers:{}})
+  assert.equal((await (await call(base+'/preview',200)).json()).name,fields.name)
   const image=new Uint8Array(encode({width:2,height:2,data:new Uint8Array(16).fill(255)}))
   const upload=async(kind,name,mime,bytes,extra={})=>{
    const params=new URLSearchParams({version:kind==='cover'?'0':'1',kind,name,...extra})
@@ -51,6 +53,7 @@ test('측정모델 임시저장, 게시, 공개 차단, 연계, 이력',async()=
   const browser=await puppeteer.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--no-proxy-server']})
   try{
    const page=await browser.newPage()
+   await page.setCookie({name:'rescue-local-access',value:token(),url:url.origin})
    for(const width of [390,1440])for(const dark of [false,true]){
     await page.setViewport({width,height:850})
     await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:dark?'dark':'light'}])
@@ -58,11 +61,16 @@ test('측정모델 임시저장, 게시, 공개 차단, 연계, 이력',async()=
     await page.waitForSelector('.equipment-article')
     const layout=await page.evaluate(()=>({width:document.documentElement.scrollWidth,viewport:window.innerWidth,title:document.querySelector('.equipment-article h1')?.textContent}))
     assert.ok(layout.width<=width,JSON.stringify(layout));assert.equal(layout.title,fields.name)
+    await page.goto(new URL('/admin/measurements/'+id+'/preview',url).href)
+    await page.waitForSelector('.measurement-article')
+    const preview=await page.evaluate(()=>({width:document.documentElement.scrollWidth,viewport:window.innerWidth,title:document.querySelector('.measurement-article h1')?.textContent}))
+    assert.ok(preview.width<=width,JSON.stringify(preview));assert.equal(preview.title,fields.name)
     if(process.env.STEP63B_SCREENSHOTS){await mkdir(process.env.STEP63B_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.STEP63B_SCREENSHOTS,`measurement-detail-${width}-${dark?'dark':'light'}.png`),fullPage:true})}
    }
   }finally{await browser.close()}
   await write(base,200,{...fields,name:'수정모델',version:1},'PUT')
   assert.equal((await (await call(publicPath,200)).json()).name,fields.name)
+  assert.equal((await (await call(base+'/preview',200)).json()).name,'수정모델')
   await write(base+'/publish',200,{version:0})
   assert.equal((await (await call(publicPath,200)).json()).name,'수정모델')
   await call('/api/measurements/files/'+cover.id,200)

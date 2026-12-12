@@ -44,7 +44,7 @@ export async function publicMeasurements(request:Request,url:URL,env:PublicEnv) 
   }
   return problem(404,'경로를 찾을 수 없습니다.')
 }
-export async function adminMeasurements(db:D1DatabaseSession,bucket:R2Bucket,request:Request,url:URL,editor:string,usageEnv:UsageEnv) {
+export async function adminMeasurements(db:D1DatabaseSession,bucket:R2Bucket,request:Request,url:URL,editor:string,usageEnv:UsageEnv & PublicEnv) {
   const path=url.pathname.replace(/\/$/,''); const method=request.method
   if (path==='/api/admin/measurements/assets' && method==='GET') {
     const result=await db.prepare(`SELECT a.id,a.original_name AS name,a.kind,a.size_bytes AS size,
@@ -78,10 +78,22 @@ export async function adminMeasurements(db:D1DatabaseSession,bucket:R2Bucket,req
     ])}catch{return problem(409,'이미 연결된 원본 장비이거나 등록 중 충돌했습니다.')}
     return json({id,revisionId:revision,editVersion:0},201)
   }
-  const match=/^\/api\/admin\/measurements\/models\/([\w-]+)(?:\/(publish|unpublish|trash|restore|files)(?:\/([\w-]+))?)?$/.exec(path)
+  const match=/^\/api\/admin\/measurements\/models\/([\w-]+)(?:\/(preview|publish|unpublish|trash|restore|files)(?:\/([\w-]+))?)?$/.exec(path)
   if(!match)return problem(404,'경로를 찾을 수 없습니다.')
   const [,id,action,fileId]=match;const item=await get(db,id)
   if(!item)return problem(404,'측정장비를 찾을 수 없습니다.')
+  if(action==='preview' && method==='GET') {
+    const files=await db.prepare(`SELECT f.asset_id AS id,f.section,f.title,a.kind FROM measurement_model_files f
+      JOIN assets a ON a.id=f.asset_id WHERE f.revision_id=? AND a.access_state='approved'
+      ORDER BY f.section,f.position`).bind(item.revision_id).all()
+    const sourceSlug=item.source_equipment_id && await db.prepare('SELECT public_slug FROM public_equipment WHERE equipment_id=?')
+      .bind(item.source_equipment_id).first<string>('public_slug')
+    const source=sourceSlug ? await Promise.resolve(publicRequest(request,new URL('/api/equipment/'+sourceSlug,url),{DB:usageEnv.DB,FILES:bucket})).then(r=>r.ok?r.json():null) : null
+    return json({slug:item.public_slug,name:item.name,manufacturer:item.manufacturer,model:item.model_name,
+      coverId:item.cover_asset_id,specs:JSON.parse(item.specs_json),videos:JSON.parse(item.videos_json),
+      usage_text:item.usage_text,maintenance_text:item.maintenance_text,precautions_text:item.precautions_text,
+      files:files.results,source,sourceUnavailable:Boolean(item.source_equipment_id&&!source)})
+  }
   if(!action && method==='GET') {
     const files=await db.prepare('SELECT f.asset_id AS id,f.section,f.title,a.kind FROM measurement_model_files f JOIN assets a ON a.id=f.asset_id WHERE f.revision_id=? ORDER BY f.section,f.position').bind(item.revision_id).all()
     return json({...item,specs:JSON.parse(item.specs_json),videos:JSON.parse(item.videos_json),files:files.results})

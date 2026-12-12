@@ -72,6 +72,11 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
     const current = await (await call('/api/admin/usage',200,{admin:true})).json()
     assert.equal(current.r2.count,1)
     assert.equal(current.r2.bytes,photo.length)
+    const units = (await (await call('/api/admin/measurements/org-units',200,{admin:true})).json()).items
+    const lookups = (await (await call('/api/admin/measurements/lookups',200,{admin:true})).json()).items
+    const measurementModel = await (await call('/api/admin/measurements/models',201,{admin:true,method:'POST',body:{name:'화면 검증 모델',manufacturer:'가상 제조사',model:'TEST-UI',sourceEquipmentId:'',specs:[],usage:'',maintenance:'',precautions:'',videos:[]}})).json()
+    const choice = kind => lookups.find(item => item.kind===kind).id
+    await call('/api/admin/measurements/devices',201,{admin:true,method:'POST',body:{modelId:measurementModel.id,stationId:units.find(item=>item.unit_type==='station').id,departmentId:units.find(item=>item.unit_type==='department').id,classificationId:choice('classification'),statusId:choice('status'),typeId:choice('type'),serialNumber:'0012-UI',managementNumber:'',manufacturedOn:'',issuedOn:'',calibrationMonths:null,lastCalibrationOn:'',nextCalibrationOn:''}})
     const page = await browser.newPage()
     await page.setCookie({name:'rescue-local-access',value:auth,url:origin})
     for (const dark of [false,true]) {
@@ -82,10 +87,14 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
           ['/','.category-grid','home'],['/admin','.usage-grid','dashboard'],
           ['/insights','.insight-heading','insights'],['/measurements','.equipment-toolbar','measurements'],
           ['/measurements/calibration','.notice-page','calibration'],['/admin/measurements','.admin-title','measurement-admin'],
+          ['/admin/measurements/devices','.device-table-wrap','device-register'],
+          ['/admin/measurements/devices/new','.device-form-grid','device-editor'],
+          ['/admin/measurements/settings','.device-form-grid','device-options'],
           ['/admin/insights?id=' + id,'.content-editable','editor'],
         ]) {
           await page.goto(new URL(path,url).href)
           await page.waitForSelector(selector,{timeout:10000})
+          if(path==='/admin/measurements/devices') await page.waitForFunction(() => document.querySelector('.device-table')?.textContent?.includes('0012-UI'),{timeout:10000})
           const layout = await page.evaluate(() => ({
             documentWidth:document.documentElement.scrollWidth,viewport:window.innerWidth,
             columns:document.querySelector('.category-grid') ? getComputedStyle(document.querySelector('.category-grid')).gridTemplateColumns.split(' ').length : 0,

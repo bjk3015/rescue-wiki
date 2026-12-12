@@ -1,13 +1,15 @@
 import { filePath } from '../../shared/public-equipment'
 import { useState } from 'react'
 import { BackButton } from './BackButton'
+import { EquipmentArticle } from './EquipmentPage'
+import type { EquipmentDetail } from '../../shared/public-equipment'
 import { EquipmentPhoto } from './EquipmentResults'
 import { LoadNotice } from './EquipmentListings'
 import { usePublicData } from './use-public-data'
 import { PdfActions, PdfDialog, type PdfResource } from '../pdf/PdfDialog'
 
 type Summary={slug:string;name:string;manufacturer:string|null;model:string|null;coverId:string|null;sourceSlug:string|null}
-type Detail=Summary&{specs:{label:string;value:string}[];videos:{title:string;url:string}[];usage_text:string;maintenance_text:string;precautions_text:string;files:{id:string;section:string;title:string}[];source?:{name:string;slug:string}|null}
+type Detail=Summary&{specs:{label:string;value:string}[];videos:{title:string;url:string}[];usage_text:string;maintenance_text:string;precautions_text:string;files:{id:string;section:string;title:string}[];source?:EquipmentDetail|null}
 const photo=(id:string)=>`/api/measurements/files/${encodeURIComponent(id)}`
 export function MeasurementList(){
  const [q,setQ]=useState(new URLSearchParams(location.search).get('q')??'')
@@ -23,12 +25,13 @@ export function MeasurementDetail({slug}:{slug:string}){
  const data=usePublicData<Detail>(`/api/measurements/models/${slug}`);const [pdf,setPdf]=useState<PdfResource>()
  if(data.status!=='ready')return <section className="public-stack"><BackButton fallback="/measurements"/><LoadNotice status={data.status}/></section>
  const item=data.data
- return <article className="public-stack equipment-article measurement-article"><BackButton fallback="/measurements"/><header className="card equipment-basic"><h1>{item.source?.name??item.name}</h1><div className="equipment-basic-grid"><EquipmentPhoto id={item.coverId} assetPath={item.source?filePath:photo}/><dl className="basic-fields"><div><dt>제조사</dt><dd>{item.manufacturer??'미등록'}</dd></div><div><dt>모델명</dt><dd>{item.model??'미등록'}</dd></div></dl></div>{item.source&&<p><a href={'/equipment/'+item.source.slug}>연계된 구조장비의 최신 공개정보 보기</a></p>}</header>
- {item.source?<section className="card measurement-panel"><p>제원·사용법·점검방법·주의사항·자료는 연결된 구조장비의 최신 공개본에서 확인하세요.</p><a className="button button-primary" href={'/equipment/'+item.source.slug}>구조장비 상세 열기</a></section>:<>
+ if(item.source) return <div className="public-stack"><p className="muted">기존 구조장비의 최신 공개정보를 연계해 보여 줍니다.</p><EquipmentArticle item={item.source} backFallback="/measurements" /></div>
+ return <article className="public-stack equipment-article measurement-article"><BackButton fallback="/measurements"/><header className="card equipment-basic"><h1>{item.name}</h1><div className="equipment-basic-grid"><EquipmentPhoto id={item.coverId} assetPath={photo}/><dl className="basic-fields"><div><dt>제조사</dt><dd>{item.manufacturer??'미등록'}</dd></div><div><dt>모델명</dt><dd>{item.model??'미등록'}</dd></div></dl></div></header>
+ <>
   {item.specs.length>0&&<section className="card measurement-panel"><h2>장비 제원</h2><table className="spec-table"><tbody>{item.specs.map((s,i)=><tr key={i}><th>{s.label}</th><td>{s.value}</td></tr>)}</tbody></table></section>}
   {([['usage','사용법',item.usage_text],['maintenance','점검방법',item.maintenance_text],['precautions','주의사항',item.precautions_text]] as const).map(([key,label,value])=><section className="card measurement-panel" key={key}><h2>{label}</h2><p style={{whiteSpace:'pre-wrap'}}>{value||'등록된 내용이 없습니다.'}</p>{item.files.filter(f=>f.section===key).map(f=><PdfActions key={f.id} resource={{title:f.title,name:f.title+'.pdf',source:photo(f.id)}} open={()=>setPdf({title:f.title,name:f.title+'.pdf',source:photo(f.id)})}/>)}</section>)}
   {item.videos.length>0&&<section className="card measurement-panel"><h2>영상</h2>{item.videos.map((v,i)=><p key={i}><a href={v.url} target="_blank" rel="noreferrer">{v.title}</a></p>)}</section>}
   {item.files.some(f=>f.section==='related')&&<section className="card measurement-panel"><h2>관련 자료</h2>{item.files.filter(f=>f.section==='related').map(f=><PdfActions key={f.id} resource={{title:f.title,name:f.title+'.pdf',source:photo(f.id)}} open={()=>setPdf({title:f.title,name:f.title+'.pdf',source:photo(f.id)})}/>)}</section>}
- </>}{pdf&&<PdfDialog resource={pdf} close={()=>setPdf(undefined)}/>}</article>
+ </>{pdf&&<PdfDialog resource={pdf} close={()=>setPdf(undefined)}/>}</article>
 }
 export function CalibrationPending(){return <section className="public-stack"><BackButton fallback="/"/><div className="card notice-page"><h1>검·교정 관리</h1><p>관리 기능을 준비 중입니다.</p></div></section>}

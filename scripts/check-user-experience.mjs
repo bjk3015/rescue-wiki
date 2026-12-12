@@ -80,7 +80,9 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
         await page.setViewport({width,height:950})
         for (const [path,selector,label] of [
           ['/','.category-grid','home'],['/admin','.usage-grid','dashboard'],
-          ['/insights','.insight-heading','insights'],['/admin/insights?id=' + id,'.content-editable','editor'],
+          ['/insights','.insight-heading','insights'],['/measurements','.equipment-toolbar','measurements'],
+          ['/measurements/calibration','.notice-page','calibration'],['/admin/measurements','.admin-title','measurement-admin'],
+          ['/admin/insights?id=' + id,'.content-editable','editor'],
         ]) {
           await page.goto(new URL(path,url).href)
           await page.waitForSelector(selector,{timeout:10000})

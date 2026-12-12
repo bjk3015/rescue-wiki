@@ -85,7 +85,7 @@ export async function assetRemoval(db: D1DatabaseSession, bucket: R2Bucket, requ
       SELECT a.id,a.object_key,?,a.original_name,a.media_type,a.size_bytes,a.sha256,?
       FROM assets a WHERE a.id=? AND a.object_key=? AND a.sha256=? AND a.access_state=? AND ${removable}
       ON CONFLICT(asset_id) DO NOTHING RETURNING asset_id`).bind(backup,editor,id,asset.key,asset.hash,asset.state),
-    ...['pdf_generated_files','equipment_assets','reference_asset_checks','insight_assets'].map(table =>
+    ...['pdf_generated_files','equipment_assets','reference_asset_checks','insight_assets','measurement_model_assets'].map(table =>
       db.prepare(`DELETE FROM ${table} WHERE asset_id=? AND EXISTS (SELECT 1 FROM asset_removals WHERE asset_id=?)
         AND EXISTS (SELECT 1 FROM assets a WHERE a.id=? AND ${removable})`).bind(id,id,id)),
     db.prepare(`DELETE FROM assets AS a WHERE a.id=? AND ${removable}

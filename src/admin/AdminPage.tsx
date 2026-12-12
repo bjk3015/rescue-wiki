@@ -1,3 +1,5 @@
+import { MeasurementDetail } from '../public/MeasurementPage'
+import { MeasurementAdmin } from './MeasurementAdmin'
 import { UsagePanel } from './UsagePanel'
 import { InsightsAdmin } from './InsightsAdmin'
 import { BackupPage, HistoryPage, OperationsMetrics, QrPage, ReportsPage, SettingsPage, StatisticsPage, TrashPage } from './OperationsPages'
@@ -18,6 +20,7 @@ const menus = [
   ['구조 인사이트', '/admin/insights', ClipboardList],
   ['대시보드', '/admin', LayoutDashboard],
   ['장비 관리', '/admin/equipment', ClipboardList],
+  ['측정장비 관리', '/admin/measurements', ClipboardList],
   ['자료 관리', '/admin/materials', Files],
   ['오류 및 수정 요청', '/admin/requests', MessageSquareWarning],
   ['QR코드', '/admin/qr', ClipboardList],
@@ -202,6 +205,9 @@ export function AdminPage({ url }: { url: URL }) {
   let content
   if (path === '/admin') content = <Dashboard />
   else if (path === '/admin/insights') content = <InsightsAdmin url={url} />
+  else if (path === '/admin/measurements') content = <MeasurementAdmin />
+  else if (/^\/admin\/measurements\/[\w-]+\/preview$/.test(path)) content = <MeasurementDetail slug={path.split('/')[3]} adminId={path.split('/')[3]} />
+  else if (/^\/admin\/measurements\/[\w-]+$/.test(path)) content = <MeasurementAdmin id={path.split('/').at(-1)} />
   else if (path === '/admin/equipment') content = <EquipmentList url={url} />
   else if (path === '/admin/equipment/new') content = <NewEquipment />
   else if (path === '/admin/materials') content = <MaterialsPage />

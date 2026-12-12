@@ -71,7 +71,7 @@ function jumpToSection() {
   target.querySelector('summary')?.focus({ preventScroll: true })
 }
 
-export function EquipmentArticle({ item, assetPath = filePath }: { item: EquipmentDetail; assetPath?: typeof filePath }) {
+export function EquipmentArticle({ item, assetPath = filePath, backFallback }: { item: EquipmentDetail; assetPath?: typeof filePath; backFallback?: string }) {
   const [pdf, setPdf] = useState<PdfResource>()
   useEffect(() => {
     jumpToSection()
@@ -82,7 +82,7 @@ export function EquipmentArticle({ item, assetPath = filePath }: { item: Equipme
   const updated = new Date(item.updatedAt.replace(' ', 'T') + (/^\d{4}-\d{2}-\d{2}[ T]\d\d:\d\d:\d\d(?:\.\d+)?$/.test(item.updatedAt) ? 'Z' : ''))
   return (
     <article className="public-stack equipment-article">
-      <BackButton fallback={categoryPath(item.categoryPath)} />
+      <BackButton fallback={backFallback ?? categoryPath(item.categoryPath)} />
       <header className="card equipment-basic">
         <h1>{item.name}</h1>
         <div className="equipment-basic-grid">

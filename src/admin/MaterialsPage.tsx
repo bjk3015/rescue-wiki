@@ -67,6 +67,7 @@ const lifecycle:Record<string,string> = {published:'현재 게시본',working:'�
 const labels = { cover: '대표사진', inline_image: '본문 사진', uploaded_pdf: '업로드 PDF', generated_pdf: '생성 PDF' }
 
 export function MaterialsPage() {
+  const measurement = useAdminData<{items:{id:string;name:string;kind:string;size:number;modelId:string;modelName:string;linked:number}[]}>('/measurements/assets')
   const [pdf, setPdf] = useState<PdfResource>()
   const [scope,setScope] = useState(() => new URLSearchParams(window.location.search).get('scope') === 'working' ? 'working' : 'current')
   const [page, setPage] = useState(0)
@@ -75,6 +76,15 @@ export function MaterialsPage() {
   return <div className="admin-stack">
     <header className="admin-title"><h1>자료 관리</h1></header>
     <ReferenceLibrary />
+    <section className="card admin-panel"><h2>측정장비 파일</h2>
+      <p className="muted">파일 고유 ID 기준 목록입니다. 공개 여부는 모델 게시 상태에 따라 결정됩니다.</p>
+      {measurement?.error && <p role="alert">{measurement.error}</p>}
+      <ul className="content-list">{measurement?.data?.items.map(item=><li className="content-row" key={item.id}>
+        <strong>{item.name}</strong><p className="muted">{item.kind==='cover'?'대표사진':item.kind==='inline_image'?'본문 사진':'원본 PDF'} · {(item.size/1024).toFixed(1)} KiB · {item.linked?'연결 중':'미사용'}</p>
+        <a href={'/admin/measurements/'+item.modelId}>{item.modelName}</a>
+        {' · '}<a href={'/api/admin/measurements/models/'+item.modelId+'/files/'+item.id} target="_blank" rel="noreferrer">열람</a>
+      </li>)}</ul>
+    </section>
     <section className="card admin-panel"><h2>장비 파일</h2>
       <label>표시 범위 <select value={scope} onChange={event => { setScope(event.target.value); setPage(0) }}>
         <option value="current">현재 사용 중</option><option value="originals">직접 업로드한 원본 PDF</option><option value="generated">자동생성 PDF</option>

@@ -5,9 +5,11 @@ export const backupTables = [
   'site_settings','equipment_assets','reference_asset_checks','pdf_generation_jobs','pdf_generated_files',
   'insight_categories','insight_posts','insight_assets','insight_suggestions',
   'insight_revisions','insight_publications','asset_removals',
+  'measurement_models','measurement_model_revisions','measurement_model_publications',
+  'measurement_model_files','measurement_model_assets',
 ] as const
 export const backupVersion = 1
-export const backupSchema = 8
+export const backupSchema = 9
 export const backupLimit = 8 * 1024 ** 2
 export type BackupRow = Record<string,string|number|null>
 export interface BackupManifest {

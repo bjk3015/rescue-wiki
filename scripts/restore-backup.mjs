@@ -12,10 +12,10 @@ const invariant = (condition, message) => { if (!condition) throw new Error(mess
 export async function restoreBackup(file, apply = false) {
   invariant((await stat(file)).size <= backupLimit,'백업 크기 한도를 초과했습니다.')
   const archive = JSON.parse(await readFile(file,'utf8'))
-  invariant(archive?.version === backupVersion && [5, 6, 7, backupSchema].includes(archive.schema) && Number.isFinite(Date.parse(archive.createdAt)), '백업 형식 또는 스키마 버전이 일치하지 않습니다.')
+  invariant(archive?.version === backupVersion && [5, 6, 7, 8, backupSchema].includes(archive.schema) && Number.isFinite(Date.parse(archive.createdAt)), '백업 형식 또는 스키마 버전이 일치하지 않습니다.')
   const added = ['insight_revisions','insight_publications','asset_removals']
-  const sourceTables = backupTables.filter(table=>archive.schema>=7
-    || (!added.includes(table) && (archive.schema===6 || !table.startsWith('insight_'))))
+  const sourceTables = backupTables.filter(table=>(archive.schema>=9 || !table.startsWith('measurement_'))
+    && (archive.schema>=7 || (!added.includes(table) && (archive.schema===6 || !table.startsWith('insight_')))))
   invariant(Object.keys(archive.tables).length === sourceTables.length && sourceTables.every(table => Array.isArray(archive.tables[table]) && archive.tables[table].length <= 2000), '백업 테이블 목록이 일치하지 않습니다.')
   if (archive.schema === 5) archive.tables.pdf_generation_jobs = archive.tables.pdf_generation_jobs.map(row => ({...row,layout_version:1}))
   if (archive.schema < 8) {

@@ -4,3 +4,7 @@
 .device-table th,.device-table td{padding:.6rem;text-align:left;border-bottom:1px solid var(--border-color,#aaa);white-space:nowrap}
 .device-table th{position:sticky;top:0;background:var(--surface,#fff)}
 @media(max-width:640px){.device-form-grid,.device-filters{grid-template-columns:1fr}.device-table{font-size:.85rem}}
+.admin-stack:has(.device-table-wrap),.admin-panel:has(.device-table-wrap){min-width:0;max-width:100%}
+.device-table-wrap{width:100%;overflow-x:auto}
+.device-form-grid>* ,.device-filters>*{min-width:0;max-width:100%}
+.device-form-grid input,.device-form-grid select,.device-form-grid textarea,.device-filters input,.device-filters select{max-width:100%;min-width:0;box-sizing:border-box}

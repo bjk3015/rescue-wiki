@@ -1,5 +1,5 @@
 import { FavoriteButton, useSiteSettings } from './VisitorTools'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Grid2X2, List, ImageOff } from 'lucide-react'
 import { filePath, type EquipmentSummary } from '../../shared/public-equipment'
 import { EmptyState } from '../components/EmptyState'
@@ -13,12 +13,22 @@ const views = [
 
 export function EquipmentPhoto({ id, assetPath = filePath }: { id: string | null; assetPath?: typeof filePath }) {
   const [failed, setFailed] = useState(false)
+  const [zoom, setZoom] = useState(false)
+  useEffect(() => {
+    if (!zoom) return
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setZoom(false) }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [zoom])
   return (
-    <div className="equipment-photo">
-      {id && !failed
-        ? <img src={assetPath(id)} alt="대표사진" onError={() => setFailed(true)} />
-        : <span><ImageOff size={24} aria-hidden="true" /> 대표사진 없음</span>}
-    </div>
+    <>
+      <div className="equipment-photo">
+        {id && !failed
+          ? <button type="button" className="photo-zoom-trigger" onClick={() => setZoom(true)} aria-label="대표사진 확대 열람"><img src={assetPath(id)} alt="대표사진" onError={() => setFailed(true)} /></button>
+          : <span><ImageOff size={24} aria-hidden="true" /> 대표사진 없음</span>}
+      </div>
+      {zoom && id && <div className="photo-zoom-overlay" role="presentation" onClick={() => setZoom(false)}><div role="dialog" aria-modal="true" aria-label="대표사진 확대 열람" onClick={event => event.stopPropagation()}><button type="button" className="button button-quiet" onClick={() => setZoom(false)}>닫기</button><img src={assetPath(id)} alt="확대된 대표사진" /></div></div>}
+    </>
   )
 }
 
@@ -60,17 +70,17 @@ export function EquipmentResults({ equipment, emptyTitle, emptyDescription }: {
         : <ul className={`equipment-results equipment-${view}`}>
           {equipment.map((item) => (
             <li key={item.slug}>
-              <a className="card equipment-link" href={equipmentPath(item.slug)} aria-labelledby={`item-${item.slug}`}>
+              <div className="card equipment-link">
                 <EquipmentPhoto id={item.coverId} />
                 <div className="equipment-meta">
-                  <h3 id={`item-${item.slug}`}>{item.name}</h3>
+                  <h3><a href={equipmentPath(item.slug)}>{item.name}</a></h3>
                   <dl>
                     <div><dt>제조사</dt><dd>{item.manufacturer ?? '미등록'}</dd></div>
                     <div><dt>모델명</dt><dd>{item.model ?? '미등록'}</dd></div>
                     <div><dt>분류</dt><dd>{item.categoryLabel}</dd></div>
                   </dl>
                 </div>
-              </a>
+              </div>
               <FavoriteButton slug={item.slug} />
             </li>
           ))}

@@ -5,6 +5,7 @@ import { pdfName } from '../../shared/pdf'
 import type { DocumentItem } from '../../shared/public-equipment'
 import { PdfDialog, type PdfResource } from '../pdf/PdfDialog'
 import { SafeDocument } from './SafeDocument'
+import { BackButton } from './BackButton'
 import { usePublicData } from './use-public-data'
 import { useTurnstile } from './VisitorTools'
 
@@ -51,7 +52,7 @@ function Detail({id}: {id:string}) {
     }
   },[id,item])
   return <article className="card operations-form">
-    <a href="/insights">구조 인사이트 목록</a>
+    <BackButton fallback="/insights" />
     {result.status === 'error' || result.status === 'missing' ? <p role="alert">게시글을 불러올 수 없습니다.</p> : !item ? <p role="status">불러오는 중…</p> : <>
       <h1>{item.title}</h1>
       <p className="muted">{item.category} · 작성 {item.createdAt.slice(0,10)} · 조회 {item.views.toLocaleString('ko-KR')}</p>
@@ -72,6 +73,13 @@ export function InsightsPage({id}: {id?:string}) {
 function Listing() {
   const params = new URLSearchParams(window.location.search)
   const result = usePublicData<{items:InsightPost[];categories:InsightCategory[];more:boolean;siteKey:string|null}>('/api/insights?' + params)
+  const [suggesting,setSuggesting] = useState(false)
+  useEffect(() => {
+    if (!suggesting) return
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setSuggesting(false) }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [suggesting])
   const page = Math.min(1000,Math.max(1,Math.trunc(Number(params.get('page')) || 1)))
   const data = result.status === 'ready' ? result.data : undefined
   function pageLink(next:number) {
@@ -80,9 +88,9 @@ function Listing() {
     return '/insights?' + query
   }
   return <div className="public-stack">
+    <BackButton fallback="/" />
     <section className="card operations-form">
-      <h1>구조 인사이트</h1>
-      <a href="#suggestion">구조지식 건의하기</a>
+      <div className="insight-heading"><h1>구조 인사이트</h1><button type="button" className="button button-primary" onClick={() => setSuggesting(true)}>구조지식 건의하기</button></div>
       <form action="/insights" className="insight-controls">
         <label>제목 및 내용 검색<input name="q" type="search" defaultValue={params.get('q') ?? ''} maxLength={100} /></label>
         {data && <label>분류<select name="category" defaultValue={params.get('category') ?? ''}>
@@ -103,6 +111,6 @@ function Listing() {
         </nav>
       </>}
     </section>
-    {data && <Suggestion categories={data.categories} siteKey={data.siteKey} />}
+    {suggesting && data && <div className="suggestion-overlay" onClick={() => setSuggesting(false)}><div className="suggestion-panel" role="dialog" aria-modal="true" aria-label="구조지식 건의하기" onClick={event => event.stopPropagation()}><button type="button" className="button button-quiet" onClick={() => setSuggesting(false)}>닫기</button><Suggestion categories={data.categories} siteKey={data.siteKey} /></div></div>}
   </div>
 }

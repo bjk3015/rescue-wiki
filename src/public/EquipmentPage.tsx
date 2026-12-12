@@ -5,6 +5,7 @@ import { pdfName } from '../../shared/pdf'
 import { ChevronDown, ExternalLink } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { filePath, type EquipmentDetail } from '../../shared/public-equipment'
+import { BackButton } from './BackButton'
 import { EquipmentPhoto } from './EquipmentResults'
 import { LoadNotice } from './EquipmentListings'
 import { categoryPath } from './public-paths'
@@ -81,6 +82,7 @@ export function EquipmentArticle({ item, assetPath = filePath }: { item: Equipme
   const updated = new Date(item.updatedAt.replace(' ', 'T') + (/^\d{4}-\d{2}-\d{2}[ T]\d\d:\d\d:\d\d(?:\.\d+)?$/.test(item.updatedAt) ? 'Z' : ''))
   return (
     <article className="public-stack equipment-article">
+      <BackButton fallback={categoryPath(item.categoryPath)} />
       <header className="card equipment-basic">
         <h1>{item.name}</h1>
         <div className="equipment-basic-grid">

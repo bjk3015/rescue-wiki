@@ -33,7 +33,7 @@ export async function publicMeasurements(request:Request,url:URL,env:PublicEnv) 
   if (match) {
     const item=await db.prepare(`SELECT p.public_slug AS slug,coalesce(src.name,p.name) AS name,coalesce(src.manufacturer,p.manufacturer) AS manufacturer,coalesce(src.model,p.model_name) AS model,coalesce(src.cover_asset_id,p.cover_asset_id) AS coverId,p.source_equipment_id AS sourceEquipmentId,e.public_slug AS sourceSlug,p.specs_json,p.usage_text,p.maintenance_text,p.precautions_text,p.videos_json,p.updated_at FROM public_measurement_models p LEFT JOIN equipment e ON e.id=p.source_equipment_id LEFT JOIN public_equipment src ON src.equipment_id=p.source_equipment_id WHERE p.public_slug=?`).bind(match[1]).first<Record<string,unknown>>()
     if (!item) return problem(404,'측정장비 정보를 찾을 수 없습니다.')
-    const files=await db.prepare(`SELECT f.asset_id AS id,f.section,f.title FROM measurement_model_files f JOIN public_measurement_models p ON p.revision_id=f.revision_id JOIN assets a ON a.id=f.asset_id WHERE p.public_slug=? AND a.access_state='approved' ORDER BY f.section,f.position`).bind(match[1]).all()
+    const files=await db.prepare(`SELECT f.asset_id AS id,f.section,f.title,a.kind FROM measurement_model_files f JOIN public_measurement_models p ON p.revision_id=f.revision_id JOIN assets a ON a.id=f.asset_id WHERE p.public_slug=? AND a.access_state='approved' ORDER BY f.section,f.position`).bind(match[1]).all()
     const source=item.sourceSlug ? await Promise.resolve(publicRequest(request,new URL('/api/equipment/'+item.sourceSlug,url),env)).then(r=>r.ok?r.json():null) : null
     return json({...item,specs:JSON.parse(item.specs_json as string),videos:JSON.parse(item.videos_json as string),files:files.results,source})
   }
@@ -83,7 +83,7 @@ export async function adminMeasurements(db:D1DatabaseSession,bucket:R2Bucket,req
   const [,id,action,fileId]=match;const item=await get(db,id)
   if(!item)return problem(404,'측정장비를 찾을 수 없습니다.')
   if(!action && method==='GET') {
-    const files=await db.prepare('SELECT asset_id AS id,section,title FROM measurement_model_files WHERE revision_id=? ORDER BY section,position').bind(item.revision_id).all()
+    const files=await db.prepare('SELECT f.asset_id AS id,f.section,f.title,a.kind FROM measurement_model_files f JOIN assets a ON a.id=f.asset_id WHERE f.revision_id=? ORDER BY f.section,f.position').bind(item.revision_id).all()
     return json({...item,specs:JSON.parse(item.specs_json),videos:JSON.parse(item.videos_json),files:files.results})
   }
   if(action==='files' && fileId && (method==='GET'||method==='HEAD')) {
@@ -94,8 +94,8 @@ export async function adminMeasurements(db:D1DatabaseSession,bucket:R2Bucket,req
   if(action==='files' && !fileId && method==='POST') {
     const version=Number(url.searchParams.get('version')), kind=url.searchParams.get('kind'), name=url.searchParams.get('name')??'', section=url.searchParams.get('section')??'', title=url.searchParams.get('title')??''
     const mime=request.headers.get('content-type')
-    if(version!==item.edit_version || item.published_id===item.revision_id || !['cover','uploaded_pdf'].includes(kind??'') || !['image/jpeg','image/png','application/pdf'].includes(mime??'') || !name || name.length>255 || (/[/\\]/.test(name) || [...name].some(c=>c.charCodeAt(0)<32)) || (kind==='cover' ? !/\.jpe?g$|\.png$/i.test(name)||mime==='application/pdf' : !/\.pdf$/i.test(name)||mime!=='application/pdf') || kind==='uploaded_pdf' && (!['usage','maintenance','precautions','related'].includes(section)||!clean(title,200)))return problem(400,'파일 종류, 이름 또는 수정 버전을 확인하세요.')
-    const limit=kind==='cover'?10*1024**2:25*1024**2
+    if(version!==item.edit_version || item.published_id===item.revision_id || !['cover','inline_image','uploaded_pdf'].includes(kind??'') || !['image/jpeg','image/png','application/pdf'].includes(mime??'') || !name || name.length>255 || (/[/\\]/.test(name) || [...name].some(c=>c.charCodeAt(0)<32)) || (kind==='uploaded_pdf' ? !/\.pdf$/i.test(name)||mime!=='application/pdf' : mime==='image/jpeg'?!/\.jpe?g$/i.test(name):mime==='image/png'?!/\.png$/i.test(name):true) || kind!=='cover' && (!['usage','maintenance','precautions','related'].includes(section)||!clean(title,200)))return problem(400,'파일 종류, 이름 또는 수정 버전을 확인하세요.')
+    const limit=kind==='uploaded_pdf'?25*1024**2:10*1024**2
     const bytes=await readBytes(request,limit);if(!bytes)return problem(413,'파일 크기 제한을 초과했습니다.')
     const hash=await sha256(bytes)
     if(!await verifyUpload(bytes,mime as 'image/jpeg'|'image/png'|'application/pdf'))return problem(422,'파일 검증에 실패했습니다.')

@@ -395,3 +395,5 @@ h2 svg { color: var(--accent); }
 .measurement-panel > * + * { margin-top: 12px; }
 @media (min-width: 900px) { .measurement-panel { padding: 20px; } }
 @media (min-width: 1024px) { .equipment-article.measurement-article { display: grid; grid-template-columns: minmax(0, 1fr); } }
+
+.measurement-inline-image { display: block; max-width: 100%; max-height: 34rem; object-fit: contain; }

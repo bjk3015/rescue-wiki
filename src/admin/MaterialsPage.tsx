@@ -80,7 +80,7 @@ export function MaterialsPage() {
       <p className="muted">파일 고유 ID 기준 목록입니다. 공개 여부는 모델 게시 상태에 따라 결정됩니다.</p>
       {measurement?.error && <p role="alert">{measurement.error}</p>}
       <ul className="content-list">{measurement?.data?.items.map(item=><li className="content-row" key={item.id}>
-        <strong>{item.name}</strong><p className="muted">{item.kind==='cover'?'대표사진':'원본 PDF'} · {(item.size/1024).toFixed(1)} KiB · {item.linked?'연결 중':'미사용'}</p>
+        <strong>{item.name}</strong><p className="muted">{item.kind==='cover'?'대표사진':item.kind==='inline_image'?'본문 사진':'원본 PDF'} · {(item.size/1024).toFixed(1)} KiB · {item.linked?'연결 중':'미사용'}</p>
         <a href={'/admin/measurements/'+item.modelId}>{item.modelName}</a>
         {' · '}<a href={'/api/admin/measurements/models/'+item.modelId+'/files/'+item.id} target="_blank" rel="noreferrer">열람</a>
       </li>)}</ul>

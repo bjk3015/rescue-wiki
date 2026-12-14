@@ -132,7 +132,10 @@
 .admin-content select { appearance: none; padding-right: 2.4rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23006d62' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-position: right .7rem center; background-repeat: no-repeat; }
 .admin-content label { gap: .45rem; }
 .selected-file { display: grid; gap: .45rem; min-width: 0; font-weight: 600; }
-.selected-file-control { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; min-height: 44px; padding: .25rem; border: 1px solid var(--control-line); border-radius: .5rem; background: var(--color-panel); }
+.selected-file-control { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; min-width: 0; max-width: 100%; box-sizing: border-box; min-height: 44px; padding: .25rem; border: 1px solid var(--control-line); border-radius: .5rem; background: var(--color-panel); }
+.admin-content .admin-stack,.admin-content .admin-panel { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.admin-content .admin-panel > label { display: grid; min-width: 0; max-width: 100%; }
+.admin-content .admin-panel > label > :is(input,select,textarea) { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
 .selected-file-name { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; padding-inline: .45rem; font-weight: 400; color: var(--color-muted); }
 .selected-file-control input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 .selected-file-control:focus-within { outline: 2px solid var(--focus); }

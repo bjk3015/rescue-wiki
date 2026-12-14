@@ -165,7 +165,7 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
         input.files=data.files
         input.dispatchEvent(new window.Event('change',{bubbles:true}))
       },type,minWidth)
-      try { await page.locator('.content-file-input button').setTimeout(5000).click() }
+      try { await page.locator('.content-file-input > button').setTimeout(5000).click() }
       catch (error) {
         const state = await page.$eval('.content-file-input', element => ({
           text:element.textContent, buttons:[...element.querySelectorAll('button')].map(button=>({disabled:button.disabled,text:button.textContent})),

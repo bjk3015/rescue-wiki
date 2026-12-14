@@ -77,3 +77,5 @@ STEP 6-3C 검증환경 D1·R2 백업(`/workspace/work/step63c-staging-backup`, �
 ## STEP 6-3D 진행 메모
 
 PR #22는 최신 CI 성공 후 main 병합 커밋 `c823402`으로 반영됐다. 새 브랜치 `feat/measurement-calibration-management`는 마이그레이션 0012와 검·교정 이력·성적서·사업관리, 일괄 등록을 개발한다. 운영 Worker `info`와 운영 D1·R2는 이 단계에서 변경하지 않는다. 상세 스키마와 제약은 `docs/DATABASE.md`, 동선은 `docs/DESIGN.md`, 검수 항목은 `docs/ACCEPTANCE.md`를 참조한다. 검증환경 적용 후 버전·백업·미검증 사항을 이 문서에 덧붙인다.
+
+STEP 6-3D 검증환경 배포 기록: D1·R2 전체 백업은 작업 환경의 보호된 `/workspace/work/step63d-staging-backup`에 있으며 R2 객체 24개 무결성과 격리 복원을 확인했다. 이는 영구 보관 위치가 아니다. 검증 D1 마이그레이션 0012와 Worker `bad3e048-7372-4c29-a625-70c827384b8c`을 적용했다. 원격 D1에서 기존 구조장비 4건, 측정모델 1건, 실물 1건, 파일 24건을 유지하며 신규 사업·성적서·교정이력 0건이다. Cloud 실행 환경에서 검증 호스트 연결이 403으로 차단돼 배포 후 브라우저 확인은 사용자 검수 또는 호스트 허용 후 재확인이 필요하다. 운영 Worker·D1·R2·Access·요금제는 변경하지 않았다.

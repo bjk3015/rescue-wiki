@@ -229,3 +229,7 @@ erDiagram
 ### STEP 6-3D 구현 스키마 (마이그레이션 0012)
 
 `0012_measurement_calibration.sql`은 관리자 전용 `measurement_projects`, `measurement_project_targets`, `measurement_calibration_events`, `measurement_certificates`, `measurement_event_certificates`, `measurement_project_files`를 추가한다. 이력은 불변 행이며 정정은 `supersedes_event_id`로 이전 행을 가리킨다. 최근 교정일은 정정되지 않은 교정 이벤트의 최신 실시일과 `measurement_schedules.legacy_last_on` 중 늦은 날짜를 출처와 함께 표시한다. 차기 예정일은 관리자 입력으로만 바뀌고 등록 시 과거 이력을 만들어내지 않는다. 실시 당시 관서·부서 ID를 이벤트에 보존한다. 하나의 성적서는 여러 이벤트에 연결되며 PDF 바이트는 같은 관서의 동일 SHA-256 파일을 재사용할 수 있다. 교체본은 이전 성적서/사업 파일을 가리키고 이전 파일·이력은 유지한다. 사업 복제는 `copied_from_id`만 저장하며 대상 후보를 관리자 화면에 보여 준 뒤 명시적으로 확정한다. 사업 대상은 불용·소속 변경을 서버에서 재검사한다. 일괄 등록은 요청 ID와 실물 ID의 유일 제약으로 재시도 중 중복을 막고 장비별 성공/실패를 반환한다. 새 내부 파일 참조는 별도 `measurement_internal_asset_references` 뷰로 관리해 파일 정리의 삭제 직전 검사에 포함한다. 파일 소유 관계의 FK도 삭제를 막는다. 기존 공개 뷰·QR·장비 자료는 변경하지 않는다.
+
+### STEP 6-3E 엑셀 가져오기 영수증 (마이그레이션 0013)
+
+`measurement_import_receipts`는 행 요청 키를 기본키로 두고 입력 해시·처리 종류·실물 UUID·관서·처리자를 기록한다. 신규 실물·일정·영수증은 한 D1 배치에서 기록해 재시도 시 같은 결과를 반환한다. 갱신은 기존 실물/일정 버전을 다시 확인하고, 영수증과 변경을 한 배치에서 처리한다. 모델과 선택값의 활성·관서 범위는 서버에서 재검사한다. 원본 파일, 행의 실제 내부정보, 파일명은 R2·Git·영수증에 저장하지 않는다. 백업 스키마 12는 영수증을 포함하며 5~11 형식 읽기 호환성을 유지한다.

@@ -2,6 +2,7 @@ import { MeasurementDetail } from '../public/MeasurementPage'
 import { MeasurementAdmin } from './MeasurementAdmin'
 import { CertificateLibrary, ProjectList, ProjectDetail } from './MeasurementCalibration'
 import { MeasurementDevices, MeasurementDeviceEditor, MeasurementSettings } from './MeasurementDevices'
+import { MeasurementExcel } from './MeasurementExcel'
 import { UsagePanel } from './UsagePanel'
 import { InsightsAdmin } from './InsightsAdmin'
 import { BackupPage, HistoryPage, OperationsMetrics, QrPage, ReportsPage, SettingsPage, StatisticsPage, TrashPage } from './OperationsPages'
@@ -215,6 +216,7 @@ export function AdminPage({ url }: { url: URL }) {
   else if (path === '/admin/measurements/certificates') content = <CertificateLibrary />
   else if (/^\/admin\/measurements\/projects\/[\w-]+$/.test(path)) content = <ProjectDetail id={path.split('/').at(-1)!} />
   else if (path === '/admin/measurements/devices') content = <MeasurementDevices url={url} />
+  else if (path === '/admin/measurements/devices/excel') content = <MeasurementExcel url={url} />
   else if (path === '/admin/measurements/devices/new') content = <MeasurementDeviceEditor />
   else if (path === '/admin/measurements/settings') content = <MeasurementSettings />
   else if (/^\/admin\/measurements\/devices\/[\w-]+$/.test(path)) content = <MeasurementDeviceEditor id={path.split('/').at(-1)} />

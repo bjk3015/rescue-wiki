@@ -1,3 +1,4 @@
+import {SelectedFile} from './SelectedFile'
 import { useState, type FormEvent } from 'react'
 import { pdfName } from '../../shared/pdf'
 import { referencePath, type ReferenceDetail, type ReferenceEntry } from '../../shared/reference'
@@ -102,7 +103,7 @@ function ReferenceForm({ current, changed }: { current?: ReferenceEntry; changed
     {inputs.map(([key, label, max]) => <label key={key}>{label}{max > 500
       ? <textarea rows={2} value={fields[key]} maxLength={max} onChange={(event) => setFields({ ...fields, [key]: event.target.value })} />
       : <input required={key === 'title'} value={fields[key]} maxLength={max} onChange={(event) => setFields({ ...fields, [key]: event.target.value })} />}</label>)}
-    <label>{current ? 'PDF 파일 교체' : 'PDF 파일'}<input type="file" accept="application/pdf,.pdf" required={!current} onChange={(event) => setFile(event.target.files?.[0])} /></label>
+    <SelectedFile label={current ? 'PDF 파일 교체' : 'PDF 파일'} kind="pdf" value={file} accept="application/pdf,.pdf" required={!current} onChange={selected=>setFile(selected??undefined)}/>
     <div className="admin-actions">
       <button type="submit" className="button button-primary" disabled={busy || !fields.title.trim()}>{current ? '새 버전 저장' : '참고자료 등록'}</button>
       {current && current.publishedId !== current.id && <button type="button" className="button button-quiet" disabled={busy}

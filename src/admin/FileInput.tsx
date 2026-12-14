@@ -1,3 +1,4 @@
+import {SelectedFile} from './SelectedFile'
 import { preparePhoto } from './prepare-photo'
 import { useEffect, useState } from 'react'
 import type { UploadKind } from '../../shared/content-document'
@@ -43,10 +44,7 @@ export function FileInput({ kind, onUpload, disabled = false }: {
   }
   const label = pdf ? 'PDF 파일' : kind === 'cover' ? '대표사진 파일' : '본문 사진 파일'
   return <div className="content-file-input">
-    <label>{label}<input type="file" accept={pdf ? '.pdf,application/pdf' : 'image/*,.heic,.heif'}
-      disabled={disabled || busy} onChange={(event) => {
-        setFile(event.target.files?.[0]); setPreparedPhoto(undefined); setPreview(''); setMessage(''); event.target.value = ''
-      }} /></label>
+    <SelectedFile label={label} kind={pdf?'pdf':'photo'} value={file} accept={pdf ? '.pdf,application/pdf' : 'image/*,.heic,.heif'} disabled={disabled||busy} onChange={selected=>{setFile(selected??undefined);setPreparedPhoto(undefined);setPreview('');setMessage('')}}/>
     {file && <><p className="muted">{file.name}</p>
       {preview && <img src={preview} alt="업로드 전 미리보기" />}
       <button className="button button-quiet" type="button" disabled={disabled || busy} onClick={() => void upload()}>

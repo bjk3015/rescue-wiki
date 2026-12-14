@@ -11,3 +11,6 @@
 .calibration-entry{border-top:1px solid var(--border-color,#aaa);padding:1rem 0}
 .calibration-entry h3{margin:.2rem 0}
 .calibration-entry a,.calibration-entry button{margin-right:.8rem}
+.measurement-excel{grid-template-columns:minmax(0,1fr);max-width:100%;overflow-wrap:anywhere}
+.measurement-excel>*{min-width:0;max-width:100%}
+.measurement-excel input[type=file]{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box}

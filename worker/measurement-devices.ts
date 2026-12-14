@@ -28,6 +28,7 @@ const columns=`d.id,d.model_id AS modelId,d.station_id AS stationId,d.department
  status.label AS status,kind.label AS deviceType,coalesce(source.name,r.name) AS name,
  coalesce(source.manufacturer,r.manufacturer) AS manufacturer,coalesce(source.model,r.model_name) AS model,
  schedule.interval_months AS calibrationMonths,
+ schedule.legacy_last_on AS legacyLastOn,
  nullif(max(coalesce(schedule.legacy_last_on,''),coalesce(${latestCalibration},'')),'') AS lastCalibrationOn,
  CASE WHEN ${latestCalibration}>coalesce(schedule.legacy_last_on,'') THEN 'event'
  WHEN schedule.legacy_last_on IS NOT NULL THEN 'legacy' ELSE 'none' END AS lastCalibrationSource,
@@ -71,6 +72,51 @@ async function validChoices(db:D1DatabaseSession, fields:NonNullable<ReturnType<
 const today=()=>new Date().toISOString().slice(0,10)
 export async function adminMeasurementDevices(db:D1DatabaseSession,request:Request,url:URL,editor:string) {
  const path=url.pathname.replace(/\/$/,'');const method=request.method
+ if(path==='/api/admin/measurements/devices/export' && method==='GET') {
+  const p=url.searchParams,station=p.get('station')??'',department=p.get('department')??'',classification=p.get('classification')??'',status=p.get('status')??'',model=p.get('model')??'',project=p.get('project')??'',year=Number(p.get('year')||0),months=Number(p.get('months')||0),q=(p.get('q')??'').trim().slice(0,100)
+  if(year&&(!Number.isInteger(year)||year<2000||year>2200)||!Number.isInteger(months)||months<0||months>240)return problem(400,'필터를 확인하세요.')
+  const result=await db.prepare(`SELECT ${columns} ${listRows} WHERE (?1='' OR d.station_id=?1) AND (?2='' OR d.department_id=?2) AND (?3='' OR d.classification_id=?3) AND (?4='' OR d.status_id=?4) AND (?5='' OR d.model_id=?5) AND (?6=0 OR schedule.interval_months=?6) AND (?7='' OR instr(lower(d.serial_number),lower(?7))>0 OR instr(lower(coalesce(source.name,r.name)),lower(?7))>0 OR instr(lower(coalesce(source.model,r.model_name,'')),lower(?7))>0 OR instr(lower(coalesce(source.manufacturer,r.manufacturer,'')),lower(?7))>0) AND (?8='' OR EXISTS(SELECT 1 FROM measurement_project_targets t WHERE t.project_id=?8 AND t.device_id=d.id AND t.removed_at IS NULL)) AND (?9=0 OR EXISTS(SELECT 1 FROM measurement_calibration_events e WHERE e.device_id=d.id AND substr(e.performed_on,1,4)=cast(?9 AS TEXT) AND NOT EXISTS(SELECT 1 FROM measurement_calibration_events n WHERE n.supersedes_event_id=e.id))) ORDER BY department.name,d.serial_number,d.id LIMIT 1001`).bind(station,department,classification,status,model,months,q,project,year).all()
+  if(result.results.length>1000)return problem(413,'1,000행을 초과합니다. 필터를 좁혀 내려받으세요.')
+  return json({items:result.results})
+ }
+ if(path==='/api/admin/measurements/devices/import-reference' && method==='GET') {
+  const station=url.searchParams.get('station')??''
+  if(!station)return problem(400,'관서를 선택하세요.')
+  const result=await db.prepare(`SELECT ${columns} ${listRows} WHERE d.station_id=? ORDER BY d.id LIMIT 1001`).bind(station).all()
+  if(result.results.length>1000)return problem(413,'관서에 1,000대가 넘습니다. 가져오기 전에 관리자에게 문의하세요.')
+  return json({items:result.results})
+ }
+ if(path==='/api/admin/measurements/devices/import' && method==='POST') {
+  const input=await readJson(request,180000)
+  if(!input||!Array.isArray(input.rows)||input.rows.length<1||input.rows.length>20)return problem(400,'한 번에 1~20행을 확인해 등록하세요.')
+  const results=[] as {key:string;id?:string;reused?:boolean;error?:string}[]
+  for(const raw of input.rows){
+   const key=clean(raw?.key,150),action=raw?.action,fields=raw?.fields&&parseDevice(raw.fields)
+   if(!key||!fields||!['create','update'].includes(action)){results.push({key:key??'',error:'행 입력값을 확인하세요.'});continue}
+   const hashBytes=new TextEncoder().encode(JSON.stringify({action,fields,id:raw.id??null,version:raw.version??null,scheduleVersion:raw.scheduleVersion??null}))
+   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',hashBytes))).map(x=>x.toString(16).padStart(2,'0')).join('')
+   const prior=await db.prepare('SELECT input_hash AS hash,device_id AS id FROM measurement_import_receipts WHERE request_key=?').bind(key).first<{hash:string;id:string}>()
+   if(prior){results.push(prior.hash===hash?{key,id:prior.id,reused:true}:{key,error:'같은 재시도 키에 다른 내용이 있습니다.'});continue}
+   const id=action==='create'?crypto.randomUUID():clean(raw.id,100)
+   const current=action==='update'&&id?await db.prepare(`SELECT ${columns} ${listRows} WHERE d.id=?`).bind(id).first<Device>():null
+   if(!id||action==='update'&&(!current||current.version!==raw.version||current.scheduleVersion!==raw.scheduleVersion)){results.push({key,error:'기존 장비 또는 버전이 변경됐습니다. 새로고침하세요.'});continue}
+   if(!await validChoices(db,fields,current||undefined)){results.push({key,error:'모델·관서·부서·선택항목을 확인하세요.'});continue}
+   if(current&&fields.stationId!==current.stationId){results.push({key,error:'관서 변경은 개별 장비 화면에서 처리하세요.'});continue}
+   try {
+    const receipt=db.prepare('INSERT INTO measurement_import_receipts(request_key,input_hash,action,device_id,station_id,editor_id) VALUES(?,?,?,?,?,?)').bind(key,hash,action,id,fields.stationId,editor)
+    if(action==='create'){
+     await db.batch([db.prepare(`INSERT INTO measurement_devices(id,model_id,station_id,department_id,classification_id,status_id,type_id,management_number,serial_number,manufactured_on,issued_on,change_on,change_details,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,fields.modelId,fields.stationId,fields.departmentId,fields.classificationId,fields.statusId,fields.typeId,fields.managementNumber,fields.serialNumber,fields.manufacturedOn,fields.issuedOn,today(),'엑셀 일괄 등록',editor),db.prepare(`INSERT INTO measurement_schedules(device_id,kind,interval_months,legacy_last_on,next_due_on,source,updated_by) VALUES(?,'calibration',?,?,?,'import',?)`).bind(id,fields.calibrationMonths,fields.lastCalibrationOn,fields.nextCalibrationOn,editor),receipt])
+    }else{
+     const guarded=db.prepare(`INSERT INTO measurement_import_receipts(request_key,input_hash,action,device_id,station_id,editor_id) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM measurement_devices d JOIN measurement_schedules s ON s.device_id=d.id AND s.kind='calibration' WHERE d.id=? AND d.version=? AND s.version=?)`).bind(key,hash,action,id,fields.stationId,editor,id,raw.version,raw.scheduleVersion)
+     const changed=await db.batch([guarded,db.prepare(`UPDATE measurement_devices SET model_id=?,department_id=?,classification_id=?,status_id=?,type_id=?,management_number=?,serial_number=?,manufactured_on=?,issued_on=?,version=version+1,change_kind=?,change_on=?,change_details=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=? AND EXISTS(SELECT 1 FROM measurement_import_receipts WHERE request_key=?)`).bind(fields.modelId,fields.departmentId,fields.classificationId,fields.statusId,fields.typeId,fields.managementNumber,fields.serialNumber,fields.manufacturedOn,fields.issuedOn,fields.departmentId===current!.departmentId?'correction':'transfer',today(),'엑셀 일괄 갱신',editor,id,raw.version,key),db.prepare(`UPDATE measurement_schedules SET interval_months=?,legacy_last_on=coalesce(?,legacy_last_on),next_due_on=coalesce(?,next_due_on),source='import',version=version+1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE device_id=? AND kind='calibration' AND version=? AND EXISTS(SELECT 1 FROM measurement_import_receipts WHERE request_key=?)`).bind(fields.calibrationMonths,fields.lastCalibrationOn,fields.nextCalibrationOn,editor,id,raw.scheduleVersion,key)])
+     if(!changed[0].meta.changes||!changed[1].meta.changes||!changed[2].meta.changes)throw Error('conflict')
+    }
+    results.push({key,id})
+   }catch{results.push({key,error:'등록 충돌 또는 중복 관리번호입니다. 행을 확인한 후 재시도하세요.'})}
+  }
+  const failed=results.filter(x=>x.error).length
+  return json({results,success:results.length-failed,failed},failed?207:201)
+ }
  if(path==='/api/admin/measurements/org-units') {
   if(method==='GET')return json({items:(await db.prepare('SELECT * FROM measurement_org_units ORDER BY unit_type DESC,parent_id,sort_order,name').all()).results})
   if(method!=='POST')return problem(405,'지원하지 않는 요청 방식입니다.')

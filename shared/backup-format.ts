@@ -11,9 +11,10 @@ export const backupTables = [
   'measurement_schedules','measurement_device_events','measurement_audit_log',
   'measurement_projects','measurement_project_targets','measurement_calibration_events',
   'measurement_certificates','measurement_event_certificates','measurement_project_files',
+  'measurement_import_receipts',
 ] as const
 export const backupVersion = 1
-export const backupSchema = 11
+export const backupSchema = 12
 export const backupLimit = 8 * 1024 ** 2
 export type BackupRow = Record<string,string|number|null>
 export interface BackupManifest {

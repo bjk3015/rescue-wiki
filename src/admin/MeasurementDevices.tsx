@@ -25,7 +25,7 @@ export function MeasurementDevices({url}:{url:URL}){
  const stations=units?.data?.items.filter(x=>x.unit_type==='station')??[]
  const depts=units?.data?.items.filter(x=>x.unit_type==='department'&&(!params.get('station')||x.parent_id===params.get('station')))??[]
  const choices=(kind:Lookup['kind'])=>lookups?.data?.items.filter(x=>x.kind===kind)??[]
- return <div className="admin-stack"><header className="admin-title"><h1>실물장비 현황</h1><div className="admin-actions"><a className="button button-quiet" href="/admin/measurements/settings">관서·선택항목</a><a className="button button-primary" href={route+'/new'}>실물장비 등록</a></div></header>
+ return <div className="admin-stack"><header className="admin-title"><h1>실물장비 현황</h1><div className="admin-actions"><a className="button button-quiet" href="/admin/measurements/settings">관서·선택항목</a><a className="button button-quiet" href={route+'/excel'+(params.size?'?'+params:'')}>엑셀 입출력</a><a className="button button-primary" href={route+'/new'}>실물장비 등록</a></div></header>
  <p className="muted">관리자 전용 관리대장 · 기존 12개 열 순서</p>
  <section className="card admin-panel"><form className="device-filters" onSubmit={e=>{e.preventDefault();update('q',query)}}><label>장비명·모델·제조사·시리얼·관리번호 검색<input value={query} onChange={e=>setQuery(e.target.value)}/></label><button className="button button-primary">검색</button>
  {select(stations,params.get('station')??'',v=>update('station',v),'관서',false)}{select(depts,params.get('department')??'',v=>update('department',v),'부서',false)}{select(choices('classification'),params.get('classification')??'',v=>update('classification',v),'장비분류',false)}{select(choices('status'),params.get('status')??'',v=>update('status',v),'장비상태',false)}

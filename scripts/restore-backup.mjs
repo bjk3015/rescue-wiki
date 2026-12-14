@@ -12,11 +12,12 @@ const invariant = (condition, message) => { if (!condition) throw new Error(mess
 export async function restoreBackup(file, apply = false) {
   invariant((await stat(file)).size <= backupLimit,'백업 크기 한도를 초과했습니다.')
   const archive = JSON.parse(await readFile(file,'utf8'))
-  invariant(archive?.version === backupVersion && [5, 6, 7, 8, 9, 10, backupSchema].includes(archive.schema) && Number.isFinite(Date.parse(archive.createdAt)), '백업 형식 또는 스키마 버전이 일치하지 않습니다.')
+  invariant(archive?.version === backupVersion && [5, 6, 7, 8, 9, 10, 11, backupSchema].includes(archive.schema) && Number.isFinite(Date.parse(archive.createdAt)), '백업 형식 또는 스키마 버전이 일치하지 않습니다.')
   const added = ['insight_revisions','insight_publications','asset_removals']
   const calibrationTables = ['measurement_projects','measurement_project_targets','measurement_calibration_events','measurement_certificates','measurement_event_certificates','measurement_project_files']
   const deviceTables = ['measurement_org_units','measurement_lookup_values','measurement_devices','measurement_schedules','measurement_device_events','measurement_audit_log']
-  const sourceTables = backupTables.filter(table=>(archive.schema>=11 || !calibrationTables.includes(table))
+  const sourceTables = backupTables.filter(table=>(archive.schema>=12 || table!=='measurement_import_receipts')
+    && (archive.schema>=11 || !calibrationTables.includes(table))
     && (archive.schema>=10 || !deviceTables.includes(table))
     && (archive.schema>=9 || !table.startsWith('measurement_'))
     && (archive.schema>=7 || (!added.includes(table) && (archive.schema===6 || !table.startsWith('insight_')))))

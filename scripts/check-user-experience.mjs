@@ -11,6 +11,7 @@ import { Buffer } from 'node:buffer'
 import { encode } from 'fast-png'
 import { pdf, photo, seedPublicEquipment } from './fixtures/public-equipment.mjs'
 import { readAnalytics } from '../worker/usage-analytics.ts'
+import { makeWorkbook } from '../src/admin/measurement-excel.ts'
 
 test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한다', async () => {
   const { url, env, token, close } = await startAdminHarness({operations:true})
@@ -91,6 +92,7 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
           ['/insights','.insight-heading','insights'],['/measurements','.equipment-toolbar','measurements'],
           ['/measurements/calibration','.notice-page','calibration'],['/admin/measurements','.admin-title','measurement-admin'],
           ['/admin/measurements/devices','.device-table-wrap','device-register'],
+          ['/admin/measurements/devices/excel','.device-form-grid','measurement-excel'],
           ['/admin/measurements/devices/new','.device-form-grid','device-editor'],
           ['/admin/measurements/settings','.device-form-grid','device-options'],
           ['/admin/measurements/projects','.device-form-grid','measurement-projects'],
@@ -107,6 +109,7 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
             documentWidth:document.documentElement.scrollWidth,viewport:window.innerWidth,
             columns:document.querySelector('.category-grid') ? getComputedStyle(document.querySelector('.category-grid')).gridTemplateColumns.split(' ').length : 0,
             siteWidth:document.querySelector('main').getBoundingClientRect().width,
+            overflow:Array.from(document.querySelectorAll('main *')).filter(element=>element.getBoundingClientRect().right>window.innerWidth+1).slice(0,5).map(element=>({tag:element.tagName,className:typeof element.className==='string'?element.className:'',width:Math.round(element.getBoundingClientRect().width)})),
           }))
           assert.ok(layout.documentWidth <= width,JSON.stringify({width,path,layout}))
           if (path === '/insights') {
@@ -123,6 +126,11 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
         }
       }
     }
+    await page.goto(new URL('/admin/measurements/devices/excel',url).href)
+    await page.waitForSelector('input[type=file]')
+    await page.evaluate(bytes=>{const input=document.querySelector('input[type=file]'),transfer=new window.DataTransfer();transfer.items.add(new window.File([new Uint8Array(bytes)],'synthetic.xlsx',{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));input.files=transfer.files;input.dispatchEvent(new window.Event('change',{bubbles:true}))},Array.from(makeWorkbook([['시험분류','TEST-UI','구조대','0001-UI','사용','일반','가상 제조사','2026-01-02','2026-01-03','12','2026-02-03','2027-02-03']])))
+    await page.waitForFunction(()=>document.body.innerText.includes('1행을 읽었습니다.'))
+    assert.ok((await page.$eval('.device-table',element=>element.innerText)).includes('0001-UI'))
     await page.goto(new URL('/admin',url).href)
     await page.waitForFunction(()=>document.body.innerText.includes('Analytics 비밀값과 계정 설정을 확인하세요.'))
     const refreshResponse = page.waitForResponse(response =>

@@ -4,13 +4,15 @@ type Load<T> =
   | { status: 'loading' | 'error' | 'missing' }
   | { status: 'ready'; data: T }
 
-export function usePublicData<T>(url: string) {
+export function usePublicData<T>(url: string | null) {
   const [result, setResult] = useState<Load<T>>({ status: 'loading' })
   useEffect(() => {
+    if (!url) return
+    const target=url
     const controller = new AbortController()
     async function load() {
       try {
-        const response = await fetch(url, { signal: controller.signal })
+        const response = await fetch(target, { signal: controller.signal })
         if (response.status === 404) {
           setResult({ status: 'missing' })
           return

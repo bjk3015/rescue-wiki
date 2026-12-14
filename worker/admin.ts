@@ -14,6 +14,7 @@ import {
   equipmentDetail, listEquipment, preview, problem, readBasic, readJson, saveEquipment, revisionList, restoreRevision, trashList, restoreTrash,
 } from './admin-data'
 import { json, type PublicEnv } from './public-equipment'
+import { adminCalibration } from './measurement-calibration'
 import { adminMeasurementDevices } from './measurement-devices'
 import { adminMeasurements } from './measurements'
 
@@ -50,6 +51,7 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
 
   const db = env.DB.withSession('first-primary')
   const path = url.pathname.replace(/\/$/, '')
+  if (/^\/api\/admin\/measurements\/(?:calibrations|certificates|projects)(?:\/|$)/.test(path)) return adminCalibration(db,env.FILES,request,url,identity.sub,env)
   if (/^\/api\/admin\/measurements\/(?:devices|org-units|lookups)(?:\/|$)/.test(path)) return adminMeasurementDevices(db,request,url,identity.sub)
   if (/^\/api\/admin\/measurements\//.test(path)) return adminMeasurements(db,env.FILES,request,url,identity.sub,env)
   if (/^\/api\/admin\/file-cleanup(?:\/|$)/.test(path)) return assetRemoval(db,env.FILES,request,url,path,identity.sub)

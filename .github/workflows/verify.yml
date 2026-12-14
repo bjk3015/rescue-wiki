@@ -47,3 +47,4 @@ jobs:
         env:
           CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
       - run: npm run check:devices
+      - run: npm run check:calibration

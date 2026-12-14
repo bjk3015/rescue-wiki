@@ -4,6 +4,9 @@ import { json } from './public-equipment'
 const kinds=['classification','status','type'] as const
 const eventKinds=['correction','transfer','repair','return','retire'] as const
 const maxPage=10000
+const latestCalibration=`(SELECT max(e.performed_on) FROM measurement_calibration_events e
+ WHERE e.device_id=d.id AND e.kind='calibration'
+ AND NOT EXISTS(SELECT 1 FROM measurement_calibration_events correction WHERE correction.supersedes_event_id=e.id))`
 const listRows=`FROM measurement_devices d
  JOIN measurement_models m ON m.id=d.model_id
  JOIN measurement_model_revisions r ON r.id=coalesce(
@@ -24,7 +27,10 @@ const columns=`d.id,d.model_id AS modelId,d.station_id AS stationId,d.department
  station.name AS stationName,department.name AS departmentName,classification.label AS classification,
  status.label AS status,kind.label AS deviceType,coalesce(source.name,r.name) AS name,
  coalesce(source.manufacturer,r.manufacturer) AS manufacturer,coalesce(source.model,r.model_name) AS model,
- schedule.interval_months AS calibrationMonths,schedule.legacy_last_on AS lastCalibrationOn,
+ schedule.interval_months AS calibrationMonths,
+ nullif(max(coalesce(schedule.legacy_last_on,''),coalesce(${latestCalibration},'')),'') AS lastCalibrationOn,
+ CASE WHEN ${latestCalibration}>coalesce(schedule.legacy_last_on,'') THEN 'event'
+ WHEN schedule.legacy_last_on IS NOT NULL THEN 'legacy' ELSE 'none' END AS lastCalibrationSource,
  schedule.next_due_on AS nextCalibrationOn,schedule.version AS scheduleVersion`
 type Device = {id:string;version:number;scheduleVersion:number;modelId:string;stationId:string;departmentId:string;classificationId:string;statusId:string;typeId:string;managementNumber:string|null;serialNumber:string;manufacturedOn:string|null;issuedOn:string|null;retiredAt:string|null;calibrationMonths:number|null;lastCalibrationOn:string|null;nextCalibrationOn:string|null}
 const clean=(value:unknown,max:number)=>typeof value==='string' && value.length<=max && ![...value].some(char=>char.charCodeAt(0)<32||char.charCodeAt(0)===127)?value.trim():null
@@ -115,7 +121,7 @@ export async function adminMeasurementDevices(db:D1DatabaseSession,request:Reque
    const station=params.get('station')??'',department=params.get('department')??'',classification=params.get('classification')??'',status=params.get('status')??'',months=Number(params.get('months')||0)
    if(!Number.isSafeInteger(months)||months<0||months>240)return problem(400,'교정주기 필터를 확인하세요.')
    const page=Math.min(maxPage,Math.max(1,Math.trunc(Number(params.get('page')))||1))
-   const sort=({last_asc:'schedule.legacy_last_on ASC',last_desc:'schedule.legacy_last_on DESC',next_asc:'schedule.next_due_on ASC',next_desc:'schedule.next_due_on DESC'} as Record<string,string>)[params.get('sort')??'']??'d.updated_at DESC'
+   const sort=({last_asc:'lastCalibrationOn ASC',last_desc:'lastCalibrationOn DESC',next_asc:'schedule.next_due_on ASC',next_desc:'schedule.next_due_on DESC'} as Record<string,string>)[params.get('sort')??'']??'d.updated_at DESC'
    const filter=` WHERE (?1='' OR instr(lower(coalesce(source.name,r.name)),lower(?1))>0 OR instr(lower(coalesce(source.model,r.model_name,'')),lower(?1))>0 OR instr(lower(coalesce(source.manufacturer,r.manufacturer,'')),lower(?1))>0 OR instr(lower(d.serial_number),lower(?1))>0 OR instr(lower(coalesce(d.management_number,'')),lower(?1))>0)
     AND (?2='' OR d.station_id=?2) AND (?3='' OR d.department_id=?3) AND (?4='' OR d.classification_id=?4) AND (?5='' OR d.status_id=?5) AND (?6=0 OR schedule.interval_months=?6)`
    const args=[q,station,department,classification,status,months]

@@ -4,6 +4,7 @@ import { json } from './public-equipment'
 
 const confirmation = '백업 후 삭제'
 const removable = `NOT EXISTS (SELECT 1 FROM asset_references r WHERE r.asset_id=a.id)
+  AND NOT EXISTS (SELECT 1 FROM measurement_internal_asset_references r WHERE r.asset_id=a.id)
   AND a.created_at <= datetime('now','-10 minutes')`
 const columns = 'a.id,a.original_name AS name,a.size_bytes AS size,a.kind'
 const scope = `CASE WHEN a.access_state='pending' OR a.kind='generated_pdf'

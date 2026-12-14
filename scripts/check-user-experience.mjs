@@ -78,6 +78,8 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
     const choice = kind => lookups.find(item => item.kind===kind).id
     const measurementDevice=await (await call('/api/admin/measurements/devices',201,{admin:true,method:'POST',body:{modelId:measurementModel.id,stationId:units.find(item=>item.unit_type==='station').id,departmentId:units.find(item=>item.unit_type==='department').id,classificationId:choice('classification'),statusId:choice('status'),typeId:choice('type'),serialNumber:'0012-UI',managementNumber:'',manufacturedOn:'',issuedOn:'',calibrationMonths:null,lastCalibrationOn:'',nextCalibrationOn:''}})).json()
     const measurementProject=await (await call('/api/admin/measurements/projects',201,{admin:true,method:'POST',body:{stationId:units.find(item=>item.unit_type==='station').id,year:2026,period:'second',name:'가상 화면 검증 사업'}})).json()
+    const certificateResponse=await fetch(new URL('/api/admin/measurements/certificates?'+new URLSearchParams({station:units.find(item=>item.unit_type==='station').id,name:'test.pdf'}),url),{method:'POST',headers:{Origin:origin,'Cf-Access-Jwt-Assertion':auth,'X-Rescue-CSRF':'1','Content-Type':'application/pdf'},body:pdf})
+    assert.equal(certificateResponse.status,201)
     const page = await browser.newPage()
     await page.setCookie({name:'rescue-local-access',value:auth,url:origin})
     for (const dark of [false,true]) {
@@ -99,6 +101,7 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
         ]) {
           await page.goto(new URL(path,url).href)
           await page.waitForSelector(selector,{timeout:10000})
+          if(path==='/admin/measurements/certificates') await page.waitForSelector('a[href^="/api/admin/measurements/certificates/"]')
           if(path==='/admin/measurements/devices') await page.waitForFunction(() => document.querySelector('.device-table')?.textContent?.includes('0012-UI'),{timeout:10000})
           const layout = await page.evaluate(() => ({
             documentWidth:document.documentElement.scrollWidth,viewport:window.innerWidth,

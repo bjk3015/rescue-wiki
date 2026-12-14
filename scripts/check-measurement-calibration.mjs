@@ -1,4 +1,5 @@
-/* global URLSearchParams */
+/* global URLSearchParams, URL, document, window */
+import process from 'node:process'
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {randomUUID} from 'node:crypto'

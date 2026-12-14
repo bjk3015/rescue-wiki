@@ -7,8 +7,8 @@ import './measurement-devices.css'
 type Unit={id:string;name:string;unit_type:'station'|'department';parent_id:string|null;active:number;version:number;sort_order:number}
 type Lookup={id:string;kind:'classification'|'status'|'type';label:string;active:number;version:number;sort_order:number}
 type Model={id:string;name:string;manufacturer:string|null;model_name:string|null;deleted_at:string|null}
-type Device={id:string;modelId:string;stationId:string;departmentId:string;classificationId:string;statusId:string;typeId:string;managementNumber:string|null;serialNumber:string;manufacturedOn:string|null;issuedOn:string|null;calibrationMonths:number|null;lastCalibrationOn:string|null;nextCalibrationOn:string|null;version:number;scheduleVersion:number;classification:string;model:string;departmentName:string;status:string;deviceType:string;manufacturer:string;stationName:string;retiredAt:string|null}
-type Event={id:string;event_type:string;occurred_on:string;details:string;editor_id:string}
+type Device={id:string;modelId:string;stationId:string;departmentId:string;classificationId:string;statusId:string;typeId:string;managementNumber:string|null;serialNumber:string;manufacturedOn:string|null;issuedOn:string|null;calibrationMonths:number|null;lastCalibrationOn:string|null;nextCalibrationOn:string|null;version:number;scheduleVersion:number;classification:string;model:string;departmentName:string;status:string;deviceType:string;manufacturer:string;stationName:string;retiredAt:string|null;calibrationPublic:number}
+type Event={id:string;event_type:string;occurred_on:string;details:string;editor_id:string;before_json:string|null;after_json:string}
 const base='/measurements'
 const route='/admin/measurements/devices'
 const columns=['장비분류','모델명','부서','시리얼번호','장비상태','장비구분','제조사','제조일자','지급일자','교정주기(개월)','최근교정일자','차기교정일자']
@@ -44,6 +44,8 @@ export function MeasurementDeviceEditor({id}:{id?:string}){
  const [eventType,setEventType]=useState('correction')
  const [changeOn,setChangeOn]=useState(new Date().toISOString().slice(0,10))
  const [details,setDetails]=useState('')
+ const [historyOpen,setHistoryOpen]=useState(false)
+ const [publicBusy,setPublicBusy]=useState(false)
  const source=detail?.data
  const initial=source?Object.fromEntries(Object.keys(empty).map(k=>[k,String((source as unknown as Record<string,unknown>)[k]??'')])):empty
  const fields:Record<string,string>=form??initial
@@ -64,8 +66,10 @@ export function MeasurementDeviceEditor({id}:{id?:string}){
  </div></section><section className="card admin-panel"><h2>소속 및 추가 정보</h2><div className="device-form-grid">{select(stations,fields.stationId,v=>setForm({...fields,stationId:v,departmentId:''}),'관서')}{input('managementNumber','장비관리번호 (선택)')}</div></section>
  {id&&<section className="card admin-panel"><h2>변경 이력 기록</h2><div className="device-form-grid"><label>변경 종류<select value={eventType} onChange={e=>setEventType(e.target.value)}><option value="correction">정보 수정</option><option value="transfer">부서 이동</option><option value="repair">수리</option><option value="return">사용 복귀</option><option value="retire">불용 처리</option></select></label><label>변경일자<input type="date" required value={changeOn} onChange={e=>setChangeOn(e.target.value)}/></label><label>변경내용<textarea value={details} onChange={e=>setDetails(e.target.value)}/></label></div></section>}
  <button className="button button-primary" disabled={busy}>저장</button>{message&&<Notice message={message}/>}</form>}
+ {id&&source&&<section className="card admin-panel"><h2>검·교정 현황 공개</h2><p>기존 내부자료는 비공개입니다. 이 장비의 승인된 모델 정보와 유효 교정이력만 공개합니다. 시리얼번호·성적서·비용은 공개하지 않습니다.</p><button type="button" className="button button-quiet" disabled={publicBusy||dirty} onClick={async()=>{setPublicBusy(true);try{await mutate(base+'/devices/'+id+'/calibration-public','PUT',{publicVisible:!source.calibrationPublic,version:source.version});location.reload()}catch(error){setMessage((error as Error).message)}finally{setPublicBusy(false)}}}>{source.calibrationPublic?'외부 공개 해제':'외부 공개 승인'}</button>{dirty&&<p role="status">변경사항을 저장한 뒤 공개 여부를 바꾸세요.</p>}</section>}
  {id&&<DeviceCalibration id={id}/>}
- {id&&<section className="card admin-panel"><h2>장비 변경 이력</h2>{events?.data?.items.map(ev=><p key={ev.id}>{ev.occurred_on} · {({transfer:'부서 이동',repair:'수리',return:'사용 복귀',retire:'불용',correction:'정보 수정',registration:'등록',schedule_change:'교정 일정 변경'} as Record<string,string>)[ev.event_type]??ev.event_type} · {ev.details} · 처리자 {ev.editor_id}</p>)}{events?.data?.items.length===0&&<p>기록이 없습니다.</p>}</section>}</div>
+ {id&&<section className="card admin-panel"><h2>장비 변경 이력</h2><button type="button" className="button button-quiet" onClick={()=>setHistoryOpen(true)}>장비별 변경이력 보기</button></section>}
+ {historyOpen&&<div className="suggestion-overlay" onClick={()=>setHistoryOpen(false)}><div className="card device-history-dialog" role="dialog" aria-modal="true" aria-label="장비 변경 이력" onClick={e=>e.stopPropagation()}><div className="admin-title"><h2>장비 변경 이력</h2><button type="button" className="button button-quiet" onClick={()=>setHistoryOpen(false)}>닫기</button></div><div className="device-history-scroll">{events?.data?.items.map(ev=><article className="content-row" key={ev.id}><h3>{ev.occurred_on} · {({transfer:'부서 이동',repair:'수리',return:'사용 복귀',retire:'불용',correction:'정보 수정',registration:'등록',schedule_change:'교정 일정 변경'} as Record<string,string>)[ev.event_type]??ev.event_type}</h3><p>{ev.details} · 처리자 {ev.editor_id}</p><details><summary>변경 전·후 정보</summary><pre>변경 전: {ev.before_json??'최초 등록'}\n변경 후: {ev.after_json}</pre></details></article>)}{events?.data?.items.length===0&&<p>기록이 없습니다.</p>}</div></div></div>}</div>
 }
 export function MeasurementSettings(){
  const units=useAdminData<{items:Unit[]}>(base+'/org-units');const lookups=useAdminData<{items:Lookup[]}>(base+'/lookups')

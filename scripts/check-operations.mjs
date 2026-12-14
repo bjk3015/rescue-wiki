@@ -83,7 +83,12 @@ test('운영 편의 기능과 격리 백업 복원', {timeout:140000}, async t =
   await writeFile(file,JSON.stringify(archive))
   assert.equal((await restoreBackup(file)).target,'격리된 임시 D1·R2')
   assert.equal((await restoreBackup(file,true)).verified,true)
-  const legacySeven=structuredClone(archive)
+  const legacyNine=structuredClone(archive)
+  legacyNine.schema=9
+  for (const table of ['measurement_org_units','measurement_lookup_values','measurement_devices','measurement_schedules','measurement_device_events','measurement_audit_log']) delete legacyNine.tables[table]
+  await writeFile(file,JSON.stringify(legacyNine))
+  assert.equal((await restoreBackup(file,true)).verified,true)
+  const legacySeven=structuredClone(legacyNine)
   legacySeven.schema=7
   for (const table of Object.keys(legacySeven.tables).filter(table => table.startsWith('measurement_'))) delete legacySeven.tables[table]
   for (const asset of legacySeven.tables.assets) delete asset.validation_version

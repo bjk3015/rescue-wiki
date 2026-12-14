@@ -6,6 +6,13 @@
 - [기능 요구사항](docs/REQUIREMENTS.md)과 [화면 설계](docs/DESIGN.md)를 확인하고, [로드맵](docs/ROADMAP.md)에서 현재 단계와 선행 조건을 확인한다.
 - 확정된 요구사항을 임의로 변경하지 않는다. 요구사항이 충돌하거나 운영 범위가 달라지는 경우 사용자와 합의하고 관련 문서를 함께 갱신한다.
 
+## 프로젝트 전용 스킬
+
+- 공개·관리자 화면을 설계하거나 수정할 때 `.agents/skills/rescue-ui-ux/SKILL.md`를 읽고 디자인·동선·접근성을 확인한다.
+- 화면 기능과 PC·모바일 동작을 검증할 때 `.agents/skills/rescue-ui-testing/SKILL.md`를 읽고 `docs/ACCEPTANCE.md`와 대조한다.
+- Workers Free, D1·R2, 업로드, 요청 수 또는 성능에 영향이 있는 변경은 `.agents/skills/rescue-performance/SKILL.md`를 읽고 측정 결과를 구분해 기록한다.
+- 스킬은 `docs/REQUIREMENTS.md`, `docs/DESIGN.md`, `docs/ACCEPTANCE.md`의 확정 요구사항을 보조한다. 사용자 지시와 충돌하면 사용자 지시를 우선한다.
+
 ## 개발과 검증
 
 - 설명, 작업 결과, 개발 문서는 한국어로 작성한다. 웹 개발을 처음 접하는 사용자도 따라갈 수 있도록 필요한 용어와 설정의 역할을 설명한다.

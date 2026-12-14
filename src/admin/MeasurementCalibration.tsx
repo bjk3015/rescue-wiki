@@ -1,5 +1,5 @@
 import {SelectedFile} from './SelectedFile'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { adminFetch, mutate, useAdminData } from './admin-client'
 import { useUnsavedWarning } from './useUnsavedWarning'
 import './measurement-devices.css'
@@ -25,11 +25,15 @@ export function CalibrationHistory({deviceId,projectId}:{deviceId?:string;projec
  const [year,setYear]=useState('')
  const [page,setPage]=useState(1)
  const [correct,setCorrect]=useState<Calibration|null>(null)
- const events=useAdminData<{items:Calibration[];more:boolean}>(base+'/calibrations?'+new URLSearchParams({...deviceId?{device:deviceId}:{},...projectId?{project:projectId}:{},...year?{year}:{},page:String(page)}))
+ const [open,setOpen]=useState(false)
+ useEffect(()=>{if(!open)return;const close=(event:KeyboardEvent)=>{if(event.key==='Escape')setOpen(false)};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close)},[open])
+ const events=useAdminData<{items:Calibration[];more:boolean}>(!deviceId||open?base+'/calibrations?'+new URLSearchParams({...deviceId?{device:deviceId}:{},...projectId?{project:projectId}:{},...year?{year}:{},page:String(page)}):null)
  const effective=(e:Calibration)=>Boolean(e.isCurrent)
- return <section className="card admin-panel"><h2>검·교정 이력</h2><label>실시 연도 (비우면 전체)<input type="number" min="2000" max="2200" value={year} onChange={e=>{setYear(e.target.value);setPage(1)}}/></label>{events?.error&&<Notice text={events.error}/ >}
+ const history=<section className="card admin-panel calibration-history"><h2>검·교정 이력</h2><label>실시 연도 (비우면 전체)<input type="number" min="2000" max="2200" value={year} onChange={e=>{setYear(e.target.value);setPage(1)}}/></label>{events?.error&&<Notice text={events.error}/ >}
  {events?.data?.items.map(e=><article key={e.id} className="calibration-entry"><h3>{e.performed_on} · {show(e.kind)} · {e.result}{!effective(e)&&' (정정 전)'}</h3><p>당시 소속 {e.departmentNameAtEvent} · {e.agency} · 성적서 {e.certificate_number||'없음'} · 비용 {e.cost_krw==null?'미입력':e.cost_krw.toLocaleString()+'원'}</p><p>{e.notes}</p><p>차기 예정일 {e.next_due_on||'미지정'} · 처리자 {e.editor_id}</p>{JSON.parse(e.certificates??'[]').map((c:{id:string;number:string})=><a key={c.id} href={'/api/admin'+base+'/certificates/'+c.id+'/file'} target="_blank" rel="noreferrer">성적서 {c.number||c.id.slice(0,8)} 보기</a>)}{deviceId&&effective(e)&&<button className="button button-quiet" onClick={()=>setCorrect(e)}>이력 정정</button>}</article>)}{events?.data?.items.length===0&&<p>확인된 검·교정 이력이 없습니다. 관리대장 날짜로 과거 이력을 자동 생성하지 않습니다.</p>}
  <div className="admin-actions"><button className="button button-quiet" disabled={page<=1} onClick={()=>setPage(page-1)}>이전</button><span>{page}쪽</span><button className="button button-quiet" disabled={!events?.data?.more} onClick={()=>setPage(page+1)}>다음</button></div>{correct&&deviceId&&<CalibrationForm deviceId={deviceId} correction={correct} onCancel={()=>setCorrect(null)}/>}</section>
+ if(!deviceId)return history
+ return <><section className="card admin-panel"><h2>검·교정 이력</h2><button type="button" className="button button-quiet" onClick={()=>setOpen(true)}>장비별 검·교정 이력 보기</button></section>{open&&<div className="suggestion-overlay" role="presentation" onClick={()=>setOpen(false)}><div className="card device-history-dialog" role="dialog" aria-modal="true" aria-label="장비별 검·교정 이력" onClick={event=>event.stopPropagation()}><button type="button" className="button button-quiet" onClick={()=>setOpen(false)}>닫기</button><div className="device-history-scroll">{history}</div></div></div>}</>
 }
 
 type Row={deviceId:string;result:string;cost:string;nextDueOn:string;certificateIds:string[]}

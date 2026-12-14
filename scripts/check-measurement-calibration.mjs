@@ -84,7 +84,20 @@ test('검교정, 공유 성적서, 사업 복제와 관리자 접근',async()=>{
   try{const page=await browser.newPage();for(const width of [390,1440])for(const dark of [false,true]){
    await page.setViewport({width,height:850});await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:dark?'dark':'light'}]);await page.goto(new URL('/measurements/calibration/devices',url).href);await page.waitForSelector('.calibration-list');const screen=await page.evaluate(()=>({width:document.documentElement.scrollWidth,viewport:window.innerWidth,text:document.querySelector('.calibration-list')?.textContent??''}));assert.ok(screen.width<=width,JSON.stringify(screen));assert.ok(screen.text.includes('가상 검교정 모델'))
    await page.goto(new URL('/measurements/calibration/projects',url).href);await page.waitForSelector('.calibration-list');assert.ok((await page.$eval('.calibration-list',el=>el.textContent)).includes('가상 하반기 사업'))
-  }}finally{await browser.close()}
+  }
+   await page.setCookie({name:'rescue-local-access',value:token(),url:url.origin})
+   await page.goto(new URL('/admin/measurements/devices/'+first,url).href)
+   await page.waitForSelector('.device-form-grid')
+   await page.locator('::-p-aria(장비별 검·교정 이력 보기)').click()
+   const popup=await page.waitForSelector('[role="dialog"][aria-label="장비별 검·교정 이력"]')
+   await page.waitForFunction(()=>document.querySelector('[role="dialog"][aria-label="장비별 검·교정 이력"]')?.textContent?.includes('2026-12-02'))
+   assert.ok((await popup.evaluate(el=>el.textContent)).includes('정정 전'))
+   assert.ok(await page.$('[role="dialog"] a[href*="/certificates/"]'))
+   await page.locator('::-p-aria(이력 정정)').click()
+   assert.ok((await popup.evaluate(el=>el.textContent)).includes('검·교정 이력 정정'))
+   await page.keyboard.press('Escape')
+   await page.waitForSelector('[role="dialog"][aria-label="장비별 검·교정 이력"]',{hidden:true})
+  }finally{await browser.close()}
   await write(root+'/devices/'+first+'/calibration-public',200,{publicVisible:false,version:1},'PUT')
   await call(publicRoot+'/devices/'+first,404)
   const next=(await write(root+'/projects',201,{stationId:station.id,year:2027,period:'first',name:'가상 후속 사업',copyFromId:project})).id

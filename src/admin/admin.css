@@ -131,6 +131,7 @@
 .admin-content :is(select,input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),textarea) { border: 1px solid var(--control-line); border-radius: .5rem; min-height: 42px; background-color: var(--color-panel); color: var(--color-ink); padding: .55rem .7rem; box-sizing: border-box; }
 .admin-content select { appearance: none; padding-right: 2.4rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23006d62' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-position: right .7rem center; background-repeat: no-repeat; }
 .admin-content label { gap: .45rem; }
+.admin-content label:has(> :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea)) { display: grid; align-content: start; gap: .7rem; min-width: 0; }
 .selected-file { display: grid; gap: .45rem; min-width: 0; font-weight: 600; }
 .selected-file-control { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; min-width: 0; max-width: 100%; box-sizing: border-box; min-height: 44px; padding: .25rem; border: 1px solid var(--control-line); border-radius: .5rem; background: var(--color-panel); }
 .admin-content .admin-stack,.admin-content .admin-panel { min-width: 0; max-width: 100%; box-sizing: border-box; }

@@ -8,3 +8,6 @@
 .device-table-wrap{width:100%;overflow-x:auto}
 .device-form-grid>* ,.device-filters>*{min-width:0;max-width:100%}
 .device-form-grid input,.device-form-grid select,.device-form-grid textarea,.device-filters input,.device-filters select{max-width:100%;min-width:0;box-sizing:border-box}
+.calibration-entry{border-top:1px solid var(--border-color,#aaa);padding:1rem 0}
+.calibration-entry h3{margin:.2rem 0}
+.calibration-entry a,.calibration-entry button{margin-right:.8rem}

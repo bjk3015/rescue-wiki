@@ -76,7 +76,8 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
     const lookups = (await (await call('/api/admin/measurements/lookups',200,{admin:true})).json()).items
     const measurementModel = await (await call('/api/admin/measurements/models',201,{admin:true,method:'POST',body:{name:'화면 검증 모델',manufacturer:'가상 제조사',model:'TEST-UI',sourceEquipmentId:'',specs:[],usage:'',maintenance:'',precautions:'',videos:[]}})).json()
     const choice = kind => lookups.find(item => item.kind===kind).id
-    await call('/api/admin/measurements/devices',201,{admin:true,method:'POST',body:{modelId:measurementModel.id,stationId:units.find(item=>item.unit_type==='station').id,departmentId:units.find(item=>item.unit_type==='department').id,classificationId:choice('classification'),statusId:choice('status'),typeId:choice('type'),serialNumber:'0012-UI',managementNumber:'',manufacturedOn:'',issuedOn:'',calibrationMonths:null,lastCalibrationOn:'',nextCalibrationOn:''}})
+    const measurementDevice=await (await call('/api/admin/measurements/devices',201,{admin:true,method:'POST',body:{modelId:measurementModel.id,stationId:units.find(item=>item.unit_type==='station').id,departmentId:units.find(item=>item.unit_type==='department').id,classificationId:choice('classification'),statusId:choice('status'),typeId:choice('type'),serialNumber:'0012-UI',managementNumber:'',manufacturedOn:'',issuedOn:'',calibrationMonths:null,lastCalibrationOn:'',nextCalibrationOn:''}})).json()
+    const measurementProject=await (await call('/api/admin/measurements/projects',201,{admin:true,method:'POST',body:{stationId:units.find(item=>item.unit_type==='station').id,year:2026,period:'second',name:'가상 화면 검증 사업'}})).json()
     const page = await browser.newPage()
     await page.setCookie({name:'rescue-local-access',value:auth,url:origin})
     for (const dark of [false,true]) {
@@ -90,6 +91,10 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
           ['/admin/measurements/devices','.device-table-wrap','device-register'],
           ['/admin/measurements/devices/new','.device-form-grid','device-editor'],
           ['/admin/measurements/settings','.device-form-grid','device-options'],
+          ['/admin/measurements/projects','.device-form-grid','measurement-projects'],
+          ['/admin/measurements/projects/'+measurementProject.id,'.device-table-wrap','measurement-project-detail'],
+          ['/admin/measurements/certificates','.device-form-grid','measurement-certificates'],
+          ['/admin/measurements/devices/'+measurementDevice.id,'.device-form-grid','measurement-device-detail'],
           ['/admin/insights?id=' + id,'.content-editable','editor'],
         ]) {
           await page.goto(new URL(path,url).href)

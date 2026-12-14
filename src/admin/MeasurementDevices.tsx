@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { mutate, useAdminData } from './admin-client'
+import { DeviceCalibration } from './MeasurementCalibration'
 import { useUnsavedWarning } from './useUnsavedWarning'
 import './measurement-devices.css'
 
@@ -63,7 +64,8 @@ export function MeasurementDeviceEditor({id}:{id?:string}){
  </div></section><section className="card admin-panel"><h2>소속 및 추가 정보</h2><div className="device-form-grid">{select(stations,fields.stationId,v=>setForm({...fields,stationId:v,departmentId:''}),'관서')}{input('managementNumber','장비관리번호 (선택)')}</div></section>
  {id&&<section className="card admin-panel"><h2>변경 이력 기록</h2><div className="device-form-grid"><label>변경 종류<select value={eventType} onChange={e=>setEventType(e.target.value)}><option value="correction">정보 수정</option><option value="transfer">부서 이동</option><option value="repair">수리</option><option value="return">사용 복귀</option><option value="retire">불용 처리</option></select></label><label>변경일자<input type="date" required value={changeOn} onChange={e=>setChangeOn(e.target.value)}/></label><label>변경내용<textarea value={details} onChange={e=>setDetails(e.target.value)}/></label></div></section>}
  <button className="button button-primary" disabled={busy}>저장</button>{message&&<Notice message={message}/>}</form>}
- {id&&<section className="card admin-panel"><h2>이력</h2>{events?.data?.items.map(ev=><p key={ev.id}>{ev.occurred_on} · {ev.event_type} · {ev.details} · 처리자 {ev.editor_id}</p>)}{events?.data?.items.length===0&&<p>기록이 없습니다.</p>}</section>}</div>
+ {id&&<DeviceCalibration id={id}/>}
+ {id&&<section className="card admin-panel"><h2>장비 변경 이력</h2>{events?.data?.items.map(ev=><p key={ev.id}>{ev.occurred_on} · {({transfer:'부서 이동',repair:'수리',return:'사용 복귀',retire:'불용',correction:'정보 수정',registration:'등록',schedule_change:'교정 일정 변경'} as Record<string,string>)[ev.event_type]??ev.event_type} · {ev.details} · 처리자 {ev.editor_id}</p>)}{events?.data?.items.length===0&&<p>기록이 없습니다.</p>}</section>}</div>
 }
 export function MeasurementSettings(){
  const units=useAdminData<{items:Unit[]}>(base+'/org-units');const lookups=useAdminData<{items:Lookup[]}>(base+'/lookups')

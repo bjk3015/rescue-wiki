@@ -176,7 +176,8 @@ test('인사이트, 익명 건의, 저장소 집계 및 화면 폭을 검증한�
     }
     for (const type of ['image/jpeg','image/png','image/webp']) {
       await selectPhoto(type,2500)
-      await page.waitForFunction(()=>document.querySelector('.content-file-input [role=status]')?.textContent?.startsWith('파일 업로드 완료'))
+      try { await page.waitForFunction(()=>document.querySelector('.content-file-input > [role=status]')?.textContent?.startsWith('파일 업로드 완료'),{timeout:10000}) }
+      catch (error) { throw new Error(JSON.stringify(await page.$eval('.content-file-input',element=>({text:element.textContent,buttons:[...element.querySelectorAll('button')].map(button=>({text:button.textContent,disabled:button.disabled})),files:element.querySelector('input[type=file]')?.files.length}))),{cause:error}) }
     }
     const count = await env.DB.prepare('SELECT count(*) AS n FROM insight_assets WHERE post_id=?').bind(id).first('n')
     assert.ok(count>=3 && count<=4)

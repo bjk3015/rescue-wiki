@@ -12,12 +12,12 @@ const uuid=(v:unknown)=>typeof v==='string'&&/^[a-zA-Z0-9-]{1,100}$/.test(v)?v:n
 const rows=(db:D1DatabaseSession,sql:string,...args:unknown[])=>db.prepare(sql).bind(...args).all()
 type Device={id:string;station_id:string;department_id:string;retired_at:string|null;station_name:string;department_name:string}
 type Project={id:string;station_id:string;version:number;state:string}
-type EventInput={deviceId:string;kind:string;performedOn:string;agency:string;result:string;certificateNumber:string;costKrw:number|null;notes:string;nextDueOn:string|null;projectId:string|null;supersedesEventId:string|null;certificateIds:string[]}
+type EventInput={deviceId:string;kind:string;performedOn:string;agency:string;result:string;certificateNumber:string;costKrw:number|null;notes:string;nextDueOn:string|null;projectId:string|null;supersedesEventId:string|null;certificateIds:string[];repeatConfirmed:boolean}
 function parseEvent(raw:Record<string,unknown>):EventInput|null {
  const deviceId=uuid(raw.deviceId),kind=raw.kind,performedOn=date(raw.performedOn),agency=string(raw.agency),result=string(raw.result),certificateNumber=string(raw.certificateNumber??'',100),notes=string(raw.notes??'',2000),costKrw=money(raw.costKrw??null),nextDueOn=date(raw.nextDueOn??null),projectId=raw.projectId?uuid(raw.projectId):null,supersedesEventId=raw.supersedesEventId?uuid(raw.supersedesEventId):null
- const certificateIds=raw.certificateIds
+ const certificateIds=raw.certificateIds,repeatConfirmed=raw.repeatConfirmed===true
  if(!deviceId||!['inspection','calibration'].includes(kind as string)||!performedOn||!agency||!result||certificateNumber===null||notes===null||costKrw===undefined||nextDueOn===undefined||raw.projectId&&!projectId||raw.supersedesEventId&&!supersedesEventId||!Array.isArray(certificateIds)||certificateIds.length>10||!certificateIds.every(uuid)||new Set(certificateIds).size!==certificateIds.length)return null
- return {deviceId,kind:kind as string,performedOn,agency,result,certificateNumber,costKrw:costKrw as number|null,notes,nextDueOn,projectId,supersedesEventId,certificateIds}
+ return {deviceId,kind:kind as string,performedOn,agency,result,certificateNumber,costKrw:costKrw as number|null,notes,nextDueOn,projectId,supersedesEventId,certificateIds,repeatConfirmed}
 }
 const effective=`SELECT e.*,NOT EXISTS(SELECT 1 FROM measurement_calibration_events n WHERE n.supersedes_event_id=e.id) AS isCurrent,d.serial_number AS serialNumber,d.management_number AS managementNumber,
  m.name AS modelName,st.name AS stationName,dep.name AS departmentName,
@@ -35,6 +35,9 @@ async function addEvent(db:D1DatabaseSession,editor:string,requestId:string,inpu
  if(!device)return {error:'실물장비를 찾을 수 없습니다.'}
  if(input.projectId){const target=await db.prepare('SELECT 1 FROM measurement_project_targets t JOIN measurement_projects p ON p.id=t.project_id WHERE t.project_id=? AND t.device_id=? AND t.removed_at IS NULL AND p.station_id=?').bind(input.projectId,device.id,device.station_id).first();if(!target)return {error:'사업 대상장비가 아닙니다.'}}
  if(input.supersedesEventId){const prior=await db.prepare('SELECT device_id FROM measurement_calibration_events WHERE id=?').bind(input.supersedesEventId).first<{device_id:string}>();if(prior?.device_id!==device.id)return {error:'정정할 이력이 다른 장비에 속합니다.'};if(await db.prepare('SELECT 1 FROM measurement_calibration_events WHERE supersedes_event_id=?').bind(input.supersedesEventId).first())return {error:'이미 정정된 이력입니다.'}}
+ if(!input.supersedesEventId){const same=await db.prepare('SELECT 1 FROM measurement_calibration_events e WHERE e.device_id=? AND e.kind=? AND e.performed_on=? AND e.project_id IS ? AND NOT EXISTS(SELECT 1 FROM measurement_calibration_events n WHERE n.supersedes_event_id=e.id) LIMIT 1').bind(device.id,input.kind,input.performedOn,input.projectId).first()
+  if(same&&(!input.repeatConfirmed||!input.notes.trim()))return {error:'같은 날짜·구분의 결과가 있습니다. 정정하거나 재검·재교정 사유를 적고 중복 등록을 확인하세요.'}
+ }
  if(input.certificateIds.length){const certs=await db.prepare(`SELECT id FROM measurement_certificates WHERE station_id=? AND id IN (${input.certificateIds.map(()=>'?').join(',')})`).bind(device.station_id,...input.certificateIds).all();if(certs.results.length!==input.certificateIds.length)return {error:'성적서의 소속 관서를 확인하세요.'}}
  const id=crypto.randomUUID()
  try{const batch=[db.prepare(`INSERT INTO measurement_calibration_events(id,device_id,project_id,kind,performed_on,agency,result,certificate_number,cost_krw,notes,next_due_on,station_id_at_event,department_id_at_event,station_name_at_event,department_name_at_event,supersedes_event_id,request_id,request_hash,editor_id)

@@ -6,7 +6,7 @@ import { EquipmentPhoto } from '../public/EquipmentResults'
 import { youtubeSource, type EditableContent, type UploadKind } from '../../shared/content-document'
 import { ContentSections, editorSections, type EditorSection } from './ContentSections'
 import { FileInput } from './FileInput'
-import { adminFetch, assetUrl, editUrl, equipmentApi, mutate } from './admin-client'
+import { adminFetch, assetUrl, editUrl, equipmentApi, mutate, useAdminData } from './admin-client'
 
 interface Fields {
   name: string
@@ -16,11 +16,14 @@ interface Fields {
   serviceLife: string
   note: string
   aliases: string
+  departmentIds: string[]
+  departmentsPublic: boolean
 }
 const fieldsFrom = (item?: AdminDetail): Fields => ({
   name: item?.name ?? '', manufacturer: item?.manufacturer ?? '', model: item?.model ?? '',
   categoryId: item?.categoryId ?? 0, serviceLife: item?.serviceLife?.toString() ?? '',
   note: item?.note ?? '', aliases: item?.aliases.join('\n') ?? '',
+  departmentIds:item?.departmentIds ?? [], departmentsPublic:item?.departmentsPublic ?? false,
 })
 const payload = (fields: Fields): BasicEquipment => ({
   ...fields, manufacturer: fields.manufacturer || null, model: fields.model || null, note: fields.note || null,
@@ -60,6 +63,7 @@ function CategoryPicker({ categories, value, onChange }: {
 }
 
 export function EquipmentEditor({ item, categories, expired, renew }: { item?: AdminDetail; categories: AdminCategory[]; expired?: boolean; renew?: () => Promise<void> }) {
+  const departments = useAdminData<{id:string;name:string;stationName:string;active:number}[]>('/equipment-departments')
   const [fields, setFields] = useState(() => fieldsFrom(item))
   const [content, setContent] = useState(() => item?.content)
   const [saved, setSaved] = useState(() => JSON.stringify({ fields: fieldsFrom(item), content: item?.content }))
@@ -247,6 +251,17 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
       <label>제조사<input value={fields.manufacturer} maxLength={200} onChange={(event) => update('manufacturer', event.target.value)} /></label>
       <label>모델명<input value={fields.model} maxLength={200} onChange={(event) => update('model', event.target.value)} /></label>
       <CategoryPicker categories={categories} value={fields.categoryId} onChange={(value) => update('categoryId', value)} />
+      <fieldset className="admin-wide"><legend>보유 부서</legend>
+        <p className="muted">같은 장비정보에 여러 구조대·안전센터를 연결할 수 있습니다. 공개 여부는 게시된 버전에만 적용됩니다.</p>
+        {departments?.error && <p role="alert">부서 목록을 불러오지 못했습니다: {departments.error}</p>}
+        <div className="equipment-department-options">{departments?.data?.filter((unit) => unit.active || fields.departmentIds.includes(unit.id)).map((unit) =>
+          <label key={unit.id}><input type="checkbox" checked={fields.departmentIds.includes(unit.id)} onChange={(event) =>
+            update('departmentIds',event.target.checked?[...fields.departmentIds,unit.id]:fields.departmentIds.filter((id)=>id!==unit.id))} />
+            {unit.stationName} · {unit.name}{unit.active ? '' : ' (비활성)'}</label>)}</div>
+        <label className="equipment-department-public"><input type="checkbox" checked={fields.departmentsPublic}
+          onChange={(event)=>update('departmentsPublic',event.target.checked)} />보유 부서 정보를 사용자에게 공개</label>
+        <p className="muted">공개하지 않으면 부서별 목록에 이 장비가 표시되지 않습니다. 전체 부서 목록에서는 기존처럼 표시됩니다.</p>
+      </fieldset>
       <label>내용연수 (년)<input type="number" min={1} step={1} value={fields.serviceLife} onChange={(event) => update('serviceLife', event.target.value)} /></label>
       <label className="admin-wide">검색용 별칭 <span className="muted">한 줄에 하나씩, 최대 40개</span>
         <textarea rows={3} value={fields.aliases} onChange={(event) => update('aliases', event.target.value)} />

@@ -74,9 +74,12 @@ test('운영 편의 기능과 격리 백업 복원', {timeout:140000}, async t =
   assert.equal((await get('/api/admin/equipment/secondary/history')).length,2)
   assert.equal((await get('/api/equipment/fixture-secondary')).revisionId,'secondary')
 
+  await env.DB.prepare("UPDATE equipment_revisions SET departments_public=1 WHERE id='draft'").run()
+  await env.DB.prepare("INSERT INTO equipment_revision_departments VALUES ('draft','dept-rescue')").run()
   await post('/api/admin/backup',null,201)
   const backup = (await get('/api/admin/backup'))[0]
   const archive = await (await call('/api/admin/backup/'+backup.id)).json()
+  assert.deepEqual(archive.tables.equipment_revision_departments,[{revision_id:'draft',department_id:'dept-rescue'}])
   const temp = await mkdtemp(join(tmpdir(),'rescue-backup-test-'))
   t.after(() => rm(temp,{recursive:true,force:true}))
   const file = join(temp,'snapshot.json')
@@ -85,7 +88,8 @@ test('운영 편의 기능과 격리 백업 복원', {timeout:140000}, async t =
   assert.equal((await restoreBackup(file,true)).verified,true)
   const legacyTen=structuredClone(archive)
   legacyTen.schema=10
-  for (const table of ['measurement_projects','measurement_project_targets','measurement_calibration_events','measurement_certificates','measurement_event_certificates','measurement_project_files','measurement_import_receipts']) delete legacyTen.tables[table]
+  for (const table of ['measurement_projects','measurement_project_targets','measurement_calibration_events','measurement_certificates','measurement_event_certificates','measurement_project_files','measurement_import_receipts','equipment_revision_departments']) delete legacyTen.tables[table]
+  legacyTen.tables.equipment_revisions=legacyTen.tables.equipment_revisions.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>key!=='departments_public')))
   await writeFile(file,JSON.stringify(legacyTen))
   assert.equal((await restoreBackup(file,true)).verified,true)
   const legacyNine=structuredClone(legacyTen)

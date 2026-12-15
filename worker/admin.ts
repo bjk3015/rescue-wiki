@@ -10,7 +10,7 @@ import { approveAsset, listAssets, uploadAsset } from './content-assets'
 import { loadContent } from './content-data'
 import { verifyAccess, type AccessConfig, type AdminIdentity } from './admin-auth'
 import {
-  adminAsset, categories, changeVisibility, createEquipment, dashboard, duplicateEquipment,
+  adminAsset, categories, equipmentDepartments, changeVisibility, createEquipment, dashboard, duplicateEquipment,
   equipmentDetail, listEquipment, preview, problem, readBasic, readJson, saveEquipment, revisionList, restoreRevision, trashList, restoreTrash,
 } from './admin-data'
 import { json, type PublicEnv } from './public-equipment'
@@ -66,6 +66,7 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
     if (path === '/api/admin/files') return listAssets(db, url.searchParams)
     if (path === '/api/admin/dashboard') return dashboard(db)
     if (path === '/api/admin/categories') return categories(db)
+    if (path === '/api/admin/equipment-departments') return equipmentDepartments(db)
     if (path === '/api/admin/equipment') return listEquipment(db, url.searchParams)
   }
   if (method === 'POST' && path === '/api/admin/logout') return json({ location: '/cdn-cgi/access/logout' })
@@ -91,7 +92,7 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
   if (action === 'preview' && method === 'GET') return preview(db, id, published, url.searchParams.get('review'))
   if (!action && method === 'GET') {
     const item = await equipmentDetail(db, id)
-    return item ? json({ ...item, aliases: JSON.parse(item.aliases), publishable: Boolean(item.publishable), content: await loadContent(db, item.revisionId, item.coverId) })
+    return item ? json({ ...item, publishable: Boolean(item.publishable), content: await loadContent(db, item.revisionId, item.coverId) })
       : problem(404, '장비를 찾을 수 없습니다.')
   }
   if (!action && method === 'PUT') return saveEquipment(db, id, request, identity.sub)

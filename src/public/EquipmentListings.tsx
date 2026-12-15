@@ -5,6 +5,7 @@ import { EquipmentResults } from './EquipmentResults'
 import { categoryPath } from './public-paths'
 import { SearchForm } from './SearchForm'
 import { usePublicData } from './use-public-data'
+import { DepartmentSelect, useEquipmentDepartment } from './DepartmentSelect'
 
 export function LoadNotice({ status, missing = '페이지를 찾을 수 없습니다', loading = '불러오는 중…' }: {
   status: 'loading' | 'error' | 'missing'
@@ -20,7 +21,8 @@ export function LoadNotice({ status, missing = '페이지를 찾을 수 없습�
 }
 
 export function HomeEquipment() {
-  const result = usePublicData<EquipmentList>('/api/equipment')
+  const department=useEquipmentDepartment()
+  const result = usePublicData<EquipmentList>('/api/equipment'+(department?'?'+new URLSearchParams({department}):''))
   return result.status === 'ready'
     ? <EquipmentResults equipment={result.data.equipment} emptyTitle="등록된 공개 장비가 없습니다"
         emptyDescription="장비가 공개되면 이곳에서 확인할 수 있습니다." />
@@ -28,11 +30,13 @@ export function HomeEquipment() {
 }
 
 export function SearchResults({ query }: { query: string }) {
-  const result = usePublicData<EquipmentList>(`/api/equipment?${new URLSearchParams({ q: query })}`)
+  const department=useEquipmentDepartment()
+  const result = usePublicData<EquipmentList>(`/api/equipment?${new URLSearchParams({ q: query, ...(department?{department}:{}) })}`)
   return (
     <section className="public-stack">
       <BackButton />
       <div className="card hero"><h1>통합 검색</h1><SearchForm query={query} /></div>
+      <DepartmentSelect />
       {query ? <>
         <h2>‘{query}’ 검색 결과</h2>
         {result.status === 'ready'
@@ -45,7 +49,8 @@ export function SearchResults({ query }: { query: string }) {
 }
 
 export function CategoryResults({ path }: { path: string }) {
-  const result = usePublicData<CategoryListing>(`/api/categories/${path}`)
+  const department=useEquipmentDepartment()
+  const result = usePublicData<CategoryListing>(`/api/categories/${path}${department?'?'+new URLSearchParams({department}):''}`)
   if (result.status !== 'ready') return <LoadNotice status={result.status} missing="분류를 찾을 수 없습니다" />
   const { trail, children, equipment } = result.data
   const current = trail[trail.length - 1]
@@ -64,6 +69,7 @@ export function CategoryResults({ path }: { path: string }) {
         </ol>
       </nav>
       <h1>{current.name}({current.code})</h1>
+      <DepartmentSelect />
       {children.length > 0 && <section aria-labelledby="child-categories">
         <h2 id="child-categories">하위 분류</h2>
         <ul className="category-grid">

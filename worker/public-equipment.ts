@@ -27,36 +27,39 @@ const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosnif
 export const json = (data: unknown, status = 200) => Response.json(data, { status, headers })
 const missing = () => json({ error: 'Not Found' }, 404)
 
-async function search(db: D1DatabaseSession, q: string | null) {
+const departmentCondition = `(?2 = '' OR (e.departments_public=1 AND EXISTS (
+  SELECT 1 FROM equipment_revision_departments h WHERE h.revision_id=e.id AND h.department_id=?2)))`
+
+async function search(db: D1DatabaseSession, q: string | null, department: string) {
   if (q === '') return json({ equipment: [] })
   const statement = q === null
-    ? db.prepare(`${categoryPaths} ${summary} ${publicRows} ${order}`)
+    ? db.prepare(`${categoryPaths} ${summary} ${publicRows} WHERE ${departmentCondition} ${order}`).bind('',department)
     : db.prepare(`${categoryPaths} ${summary} ${publicRows}
-      WHERE instr(lower(e.name), lower(?1)) > 0
+      WHERE ${departmentCondition} AND (instr(lower(e.name), lower(?1)) > 0
         OR instr(lower(e.manufacturer), lower(?1)) > 0
         OR instr(lower(e.model), lower(?1)) > 0
         OR instr('03-' || p.path, ?1) > 0
         OR EXISTS (SELECT 1 FROM equipment_aliases aa
-          WHERE aa.revision_id = e.id AND instr(lower(aa.alias), lower(?1)) > 0)
-      ${order}`).bind(q)
+          WHERE aa.revision_id = e.id AND instr(lower(aa.alias), lower(?1)) > 0))
+      ${order}`).bind(q,department)
   return json({ equipment: (await statement.all<EquipmentSummary>()).results })
 }
 
-async function category(db: D1DatabaseSession, path: string) {
+async function category(db: D1DatabaseSession, path: string, department: string) {
   const [trail, children, equipment] = await db.batch([
     db.prepare(`${categoryPaths} SELECT code, name, path FROM paths
       WHERE path = ?1 OR instr(?1, path || '-') = 1 ORDER BY depth`).bind(path),
     db.prepare(`${categoryPaths} SELECT code, name, path FROM paths
       WHERE parent_id = (SELECT id FROM paths WHERE path = ?) ORDER BY code`).bind(path),
     db.prepare(`${categoryPaths} ${summary} ${publicRows}
-      WHERE p.path = ?1 OR instr(p.path, ?1 || '-') = 1 ${order}`).bind(path),
+      WHERE (p.path = ?1 OR instr(p.path, ?1 || '-') = 1) AND ${departmentCondition} ${order}`).bind(path,department),
   ])
   if ((trail.results.at(-1) as Category | undefined)?.path !== path) return missing()
   return json({ trail: trail.results, children: children.results, equipment: equipment.results })
 }
 
 async function detail(db: D1DatabaseSession, slug: string) {
-  const [base, specs, items, videos] = await db.batch([
+  const [base, specs, items, videos, departments] = await db.batch([
     db.prepare(`${categoryPaths} ${summary}, p.path AS categoryPath,
       e.id AS revisionId, e.service_life_years AS serviceLife, e.updated_at AS updatedAt,
       coalesce((SELECT p.asset_id FROM current_equipment_pdfs p WHERE p.revision_id=e.id ORDER BY p.started_at DESC LIMIT 1),
@@ -81,6 +84,10 @@ async function detail(db: D1DatabaseSession, slug: string) {
     db.prepare(`SELECT v.title, v.source, v.description, v.url FROM video_links v
       JOIN public_equipment e ON e.id = v.revision_id
       WHERE e.public_slug = ? ORDER BY v.position`).bind(slug),
+    db.prepare(`SELECT d.id,d.name FROM public_equipment e
+      JOIN equipment_revision_departments h ON h.revision_id=e.id
+      JOIN measurement_org_units d ON d.id=h.department_id
+      WHERE e.public_slug=? AND e.departments_public=1 ORDER BY d.sort_order,d.name`).bind(slug),
   ])
   if (!base.results.length) return missing()
   return json({
@@ -92,7 +99,15 @@ async function detail(db: D1DatabaseSession, slug: string) {
       const url = youtubeUrl(video.url)
       return url ? [{ ...video, url }] : []
     }),
+    departments: departments.results,
   })
+}
+
+async function publicDepartments(db:D1DatabaseSession) {
+  return json({items:(await db.prepare(`SELECT d.id,d.name,s.name AS stationName
+    FROM measurement_org_units d JOIN measurement_org_units s ON s.id=d.parent_id
+    WHERE d.active=1 AND d.unit_type='department' AND (d.name='구조대' OR d.name LIKE '%안전센터')
+    ORDER BY s.name,d.sort_order,d.name`).all()).results})
 }
 
 async function file(db: D1DatabaseSession, bucket: R2Bucket, id: string, request: Request, url: URL) {
@@ -104,11 +119,14 @@ async function file(db: D1DatabaseSession, bucket: R2Bucket, id: string, request
 export function publicRequest(request: Request, url: URL, env: PublicEnv) {
   const [, , resource, key, ...rest] = url.pathname.split('/')
   if (rest.length || !url.pathname.startsWith('/api/')) return missing()
-  if (!['equipment', 'categories', 'files'].includes(resource)) return missing()
+  if (!['equipment', 'categories', 'files', 'equipment-departments'].includes(resource)) return missing()
   const db = env.DB.withSession('first-primary')
-  if (resource === 'equipment' && key === undefined) return search(db, url.searchParams.get('q')?.trim() ?? null)
+  const department=url.searchParams.get('department')??''
+  if (department.length>100 || (department && !/^[\w-]+$/.test(department))) return missing()
+  if (resource === 'equipment-departments' && key===undefined) return publicDepartments(db)
+  if (resource === 'equipment' && key === undefined) return search(db, url.searchParams.get('q')?.trim() ?? null,department)
   if (resource === 'equipment' && /^[a-z0-9-]+$/.test(key ?? '')) return detail(db, key)
-  if (resource === 'categories' && /^\d+(?:-\d+){0,3}$/.test(key ?? '')) return category(db, key)
+  if (resource === 'categories' && /^\d+(?:-\d+){0,3}$/.test(key ?? '')) return category(db, key,department)
   if (resource === 'files' && key) {
     try {
       return file(db, env.FILES, decodeURIComponent(key), request, url)

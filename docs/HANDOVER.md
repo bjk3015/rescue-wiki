@@ -15,14 +15,20 @@
 | 항목 | 검증 | 운영 |
 | --- | --- | --- |
 | 공개 주소 | `https://rescue-wiki-staging.rescuewiki.workers.dev` | `https://info.rescuewiki.workers.dev` |
-| Worker | `rescue-wiki-staging`, 확인된 배포 버전 `1a9682ac-c32b-4557-8c7e-171035ff226c` | `info`, 활성 버전 `0bdcce74-37aa-4bef-b945-ea1b2ec13447` |
-| D1 / R2 | 모두 `rescue-wiki-staging`. 시험 자료와 이력 유지 | 모두 `rescue-wiki-production`. D1 마이그레이션 0001~0014 적용. 기존 장비 2건·게시 연결 1건·생성 PDF 1건 및 R2 비공개 파일 1건 보존 |
+| Worker | `rescue-wiki-staging`, STEP 7-1 배포 버전 `a1682dc0-0ebe-4e28-a8c6-c692742d25fe` | `info`, STEP 7-2 배포 버전 `11e82c34-fd2c-4358-9f09-33b452c92326` |
+| D1 / R2 | 모두 `rescue-wiki-staging`. 시험 자료와 이력 유지 | 모두 `rescue-wiki-production`. D1 마이그레이션 0001~0015 적용. 기존 장비 2건·생성 PDF 1건 및 R2 비공개 파일 1건 보존 |
 | Access / Turnstile | 새 호스트의 관리자 경로 4개, 기존 이메일 정책과 위젯 호스트 확인 | 전용 Access 앱과 Turnstile 위젯 구성 확인. 초기 이메일 목록은 검증환경과 동일 |
 | 검수 | 새 주소에서 공개 열람과 Access 로그인 확인. 수정 요청이 D1에 접수됨 | STEP 5-3 배포·실사용 검수 완료. 시험 장비 휴지통 이동, 시험 접수 2건 종결 |
 
 검증 Worker의 새 주소 재배포 전에 D1 33개 테이블과 R2 24개 객체를 백업하고 격리 복원을 확인했다. 배포 후 R2 목록과 D1 참조 무결성을 확인했다. 백업은 작업 환경의 보호된 저장 경로에 있으며, 새 실행 환경에서 필요하면 관리자에게 보관 위치와 접근 권한을 확인하고 [백업 절차](BACKUP.md)의 무결성 검사를 수행한다. 작업 환경 경로는 영구 저장 위치로 간주하지 않는다.
 
 환경별 `cloudflare.staging.local`과 `cloudflare.production.local`은 [배포 절차](DEPLOYMENT.md)에 따라 실제 리소스 값으로 준비한다. Access는 각 호스트의 `/admin`, `/admin/*`, `/api/admin`, `/api/admin/*`를 보호한다. `PUBLIC_SITE_ORIGIN`, `ADMIN_ORIGIN`, Access 팀·AUD와 Turnstile 공개 키는 해당 환경과 일치해야 한다. Worker의 `ADMIN_EMAILS`, `TURNSTILE_SECRET`, `CORRECTION_RATE_SECRET`, `VIEW_RATE_SECRET` 및 최소 권한 `CF_ANALYTICS_TOKEN`은 Cloudflare Secret으로 관리한다. 비밀값, 관리자 이메일, 실제 백업 파일은 Git에 기록하지 않는다.
+
+## STEP 7-2 운영 반영 (2026-12-15)
+
+사용자 STEP 7-1 검수 후 PR #26을 main에 병합했다(병합 커밋 `71600bb`, main CI `49477748642` 전체 통과). 운영 D1·R2 전체 백업은 `/workspace/step72-production-backups/pre-0015`에 있으며 체크섬과 격리 복원(`/workspace/step72-production-backups/isolated-restore`)을 확인했다. 이 Cloud 작업 환경의 로컬 경로는 영구 보관처가 아니다. 이번 배포에 한해서만 승인된 오프사이트 생략 예외를 적용했고 NAS·Google Drive 연동은 하지 않았다.
+
+운영 dry-run에서 `info`, 전용 D1·R2·Browser Run, 주소와 환경변수를 확인하고 Secret 5종의 이름을 대조했다. 운영 D1에 `0015_equipment_departments.sql`을 적용하고 `info`를 `0bdcce74-37aa-4bef-b945-ea1b2ec13447`에서 `11e82c34-fd2c-4358-9f09-33b452c92326`으로 갱신했다. 배포 후 전체 백업의 기존 51개 D1 테이블을 이전 열 기준으로 비교한 결과 마이그레이션 기록 외의 모든 행이 같았다. D1 무결성은 `ok`, 새 보유 연결은 0건, R2 기존 파일 1개의 SHA-256도 동일하다. 검증환경 자료를 운영으로 복사하지 않았다. 기존 보유 정보는 기본 비공개이며 관리자가 수정본을 게시하고 공개를 선택해야 부서별 목록에 나타난다. 운영 호스트 직접 접속은 이 실행 환경의 네트워크 정책 403으로 차단되어 실제 공개 화면·관리자 저장/게시 동선은 미검증이다. 신규 기능과 기존 권한 분리의 자동검증은 main CI에서 통과했다. 인증·요금제는 변경하지 않았다.
 
 ## STEP 6-5 운영 반영 (2026-12-15)
 
@@ -111,4 +117,4 @@ PR #25 사용자 검수 보완: 메인 인사이트 카드의 외곽/여백, 관
 
 최신 main `622e493`에서 별도 `feat/equipment-department-filter` 브랜치로 구조장비의 보유 부서 연계 및 공개 필터를 개발한다. 기존 측정장비 조직 정보를 재사용하고 새 마이그레이션은 0015다. 검증환경에만 배포하며 운영 `info`는 변경하지 않는다. 관리자·공개 보유 정보의 분리와 사용자 LocalStorage 선택은 `docs/REQUIREMENTS.md`, `docs/DESIGN.md`, `docs/ACCEPTANCE.md`를 따른다.
 
-STEP 7-1 검증환경 적용 결과(2026-12-15): PR #26 구현 커밋 `d8fcd5e`의 CI 실행 `49467335457`에서 전체 검사 통과. 검증 D1·R2 전체 백업은 저장소 밖 `/workspace/step71-staging-backups/pre-0015`에 임시 보관하며 R2 26개 객체의 무결성과 격리 복원(`/workspace/step71-staging-backups/isolated-restore`)을 확인했다. dry-run 후 검증 D1에 `0015_equipment_departments.sql`을 적용하고 Worker `a1682dc0-0ebe-4e28-a8c6-c692742d25fe`를 배포했다. 배포 전후 기존 D1 테이블 지문은 일치하고 무결성은 `ok`다. 공개 API의 전체 장비 5건·부서 선택지 6곳·공개 승인된 구조대 보유 연결 0건을 확인했다. 관리자 경로는 Access 로그인으로 이동하고 Secret 5종과 검증 D1·R2 바인딩이 유지된다. 운영 `info` 버전은 변경되지 않았다. 실제 관리자 세션에서 체크박스 저장·게시 동선은 사용자 최종 검수 항목이며 이 백업 경로는 영구 보관처가 아니다.
+STEP 7-1 검증환경 적용 결과(2026-12-15): PR #26 구현 커밋 `d8fcd5e`의 CI 실행 `49467335457`에서 전체 검사 통과. 검증 D1·R2 전체 백업은 저장소 밖 `/workspace/step71-staging-backups/pre-0015`에 임시 보관하며 R2 26개 객체의 무결성과 격리 복원(`/workspace/step71-staging-backups/isolated-restore`)을 확인했다. dry-run 후 검증 D1에 `0015_equipment_departments.sql`을 적용하고 Worker `a1682dc0-0ebe-4e28-a8c6-c692742d25fe`를 배포했다. 배포 전후 기존 D1 테이블 지문은 일치하고 무결성은 `ok`다. 공개 API의 전체 장비 5건·부서 선택지 6곳·공개 승인된 구조대 보유 연결 0건을 확인했다. 관리자 경로는 Access 로그인으로 이동하고 Secret 5종과 검증 D1·R2 바인딩이 유지된다. 이후 사용자가 STEP 7-1 최종 검수 완료를 알리고 운영 반영을 승인했다. 이 백업 경로는 영구 보관처가 아니다.

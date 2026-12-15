@@ -1,6 +1,6 @@
 # 구조위키 개발·운영 인수인계
 
-기준일은 2026-12-12(한국시간)이다. GitHub 저장소 `bjk3015/rescue-wiki`를 개발 기준으로 사용한다. 이 문서와 연결된 문서를 읽으면 새 Chat이나 Work에서도 이전 대화 없이 이어갈 수 있다. 기존 개발 대화는 보관하고 현재 지정된 WORK 대화방을 협업 창구로 사용한다.
+기준일은 2026-12-15(한국시간)이다. GitHub 저장소 `bjk3015/rescue-wiki`를 개발 기준으로 사용한다. 이 문서와 연결된 문서를 읽으면 새 Chat이나 Work에서도 이전 대화 없이 이어갈 수 있다. 기존 개발 대화는 보관하고 현재 지정된 WORK 대화방을 협업 창구로 사용한다.
 
 ## 새 작업 시작
 
@@ -15,14 +15,20 @@
 | 항목 | 검증 | 운영 |
 | --- | --- | --- |
 | 공개 주소 | `https://rescue-wiki-staging.rescuewiki.workers.dev` | `https://info.rescuewiki.workers.dev` |
-| Worker | `rescue-wiki-staging`, 활성 버전 `fb151f8e-64a6-4745-94d6-c43c58c3e5fb` | `info`, 활성 버전 `ede67a19-c7e8-4257-b2ca-48325db39fc5` |
-| D1 / R2 | 모두 `rescue-wiki-staging`. 시험 자료와 이력 유지 | 모두 `rescue-wiki-production`. D1 마이그레이션 0001~0009 적용. STEP 6-1 배포 후 장비 2건·게시 연결 1건·생성 PDF 1건 유지, R2 공개 접근 비활성화 |
+| Worker | `rescue-wiki-staging`, 확인된 배포 버전 `1a9682ac-c32b-4557-8c7e-171035ff226c` | `info`, 활성 버전 `0bdcce74-37aa-4bef-b945-ea1b2ec13447` |
+| D1 / R2 | 모두 `rescue-wiki-staging`. 시험 자료와 이력 유지 | 모두 `rescue-wiki-production`. D1 마이그레이션 0001~0014 적용. 기존 장비 2건·게시 연결 1건·생성 PDF 1건 및 R2 비공개 파일 1건 보존 |
 | Access / Turnstile | 새 호스트의 관리자 경로 4개, 기존 이메일 정책과 위젯 호스트 확인 | 전용 Access 앱과 Turnstile 위젯 구성 확인. 초기 이메일 목록은 검증환경과 동일 |
 | 검수 | 새 주소에서 공개 열람과 Access 로그인 확인. 수정 요청이 D1에 접수됨 | STEP 5-3 배포·실사용 검수 완료. 시험 장비 휴지통 이동, 시험 접수 2건 종결 |
 
 검증 Worker의 새 주소 재배포 전에 D1 33개 테이블과 R2 24개 객체를 백업하고 격리 복원을 확인했다. 배포 후 R2 목록과 D1 참조 무결성을 확인했다. 백업은 작업 환경의 보호된 저장 경로에 있으며, 새 실행 환경에서 필요하면 관리자에게 보관 위치와 접근 권한을 확인하고 [백업 절차](BACKUP.md)의 무결성 검사를 수행한다. 작업 환경 경로는 영구 저장 위치로 간주하지 않는다.
 
 환경별 `cloudflare.staging.local`과 `cloudflare.production.local`은 [배포 절차](DEPLOYMENT.md)에 따라 실제 리소스 값으로 준비한다. Access는 각 호스트의 `/admin`, `/admin/*`, `/api/admin`, `/api/admin/*`를 보호한다. `PUBLIC_SITE_ORIGIN`, `ADMIN_ORIGIN`, Access 팀·AUD와 Turnstile 공개 키는 해당 환경과 일치해야 한다. Worker의 `ADMIN_EMAILS`, `TURNSTILE_SECRET`, `CORRECTION_RATE_SECRET`, `VIEW_RATE_SECRET` 및 최소 권한 `CF_ANALYTICS_TOKEN`은 Cloudflare Secret으로 관리한다. 비밀값, 관리자 이메일, 실제 백업 파일은 Git에 기록하지 않는다.
+
+## STEP 6-5 운영 반영 (2026-12-15)
+
+사용자 최종 검수 후 PR #25를 main에 병합했다(병합 커밋 `3a2b233`, main CI `49429826428` 성공). 운영 D1·R2 전체 백업 `/workspace/step65-production-backups/pre-0010`의 체크섬을 확인하고 `/workspace/step65-production-backups/isolated-restore-2`에 격리 복원했다. 이 경로는 현재 Cloud 작업 환경의 임시 로컬 위치이며 영구 보관처가 아니다. 백업 후 배포 전 운영 D1을 다시 내보내 모든 기존 테이블의 행 수·해시가 같음을 확인했다. 이번 배포에 한해 사용자가 오프사이트 사본을 생략하도록 승인했으며 Google Drive·NAS 연동은 하지 않았다. 실제 자료가 축적되면 별도 보관체계를 마련한다.
+
+운영 리소스·Secret 5종의 등록 상태·Access 보호 경로 4개와 Allow 정책·Turnstile 운영 호스트를 대조하고 dry-run 후 D1 마이그레이션 0010~0014를 순차 적용했다. Worker `info`는 기존 버전 `ede67a19-c7e8-4257-b2ca-48325db39fc5`에서 `0bdcce74-37aa-4bef-b945-ea1b2ec13447`로 갱신했다. 배포 후 운영 D1의 기존 테이블 지문은 백업과 일치하고 무결성 검사는 `ok`였다. R2 기존 파일 1개를 다시 받아 크기·SHA-256을 대조했다. 검·교정 공개 승인된 실물·사업은 각각 0건으로, 내부 자료는 기본 비공개 상태다. 검증환경 자료는 이전하지 않았다. 이 실행 환경의 운영 호스트 직접 연결은 네트워크 정책의 403으로 차단돼 공개·관리자 화면의 실제 응답과 로그인은 미검증이다. 기존 기능과 신규 측정장비·검교정 기능은 main CI의 자동검증 범위에서 확인했다. 운영 요금제와 인증 정책은 변경하지 않았다.
 
 ## STEP 6-1 운영 반영과 다음 순서
 

@@ -20,7 +20,7 @@ const listRows=`FROM measurement_devices d
  JOIN measurement_lookup_values status ON status.id=d.status_id
  JOIN measurement_lookup_values kind ON kind.id=d.type_id
  JOIN measurement_schedules schedule ON schedule.device_id=d.id AND schedule.kind='calibration'`
-const columns=`d.id,d.model_id AS modelId,d.station_id AS stationId,d.department_id AS departmentId,
+const columns=`d.id,d.calibration_public AS calibrationPublic,d.model_id AS modelId,d.station_id AS stationId,d.department_id AS departmentId,
  d.classification_id AS classificationId,d.status_id AS statusId,d.type_id AS typeId,
  d.management_number AS managementNumber,d.serial_number AS serialNumber,d.manufactured_on AS manufacturedOn,
  d.issued_on AS issuedOn,d.retired_at AS retiredAt,d.version,d.updated_at AS updatedAt,
@@ -72,6 +72,8 @@ async function validChoices(db:D1DatabaseSession, fields:NonNullable<ReturnType<
 const today=()=>new Date().toISOString().slice(0,10)
 export async function adminMeasurementDevices(db:D1DatabaseSession,request:Request,url:URL,editor:string) {
  const path=url.pathname.replace(/\/$/,'');const method=request.method
+ const visibility=/^\/api\/admin\/measurements\/devices\/([\w-]+)\/calibration-public$/.exec(path)
+ if(visibility){if(method!=='PUT')return problem(405,'지원하지 않는 요청입니다.');const input=await readJson(request,1000);if(typeof input?.publicVisible!=='boolean'||!Number.isSafeInteger(input?.version))return problem(400,'공개 여부와 버전을 확인하세요.');const changed=await db.prepare('UPDATE measurement_devices SET calibration_public=?,version=version+1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?').bind(Number(input.publicVisible),editor,visibility[1],input.version).run();return changed.meta.changes?json({calibrationPublic:Number(input.publicVisible),version:input.version+1}):problem(409,'장비가 변경됐습니다. 새로고침하세요.')}
  if(path==='/api/admin/measurements/devices/export' && method==='GET') {
   const p=url.searchParams,station=p.get('station')??'',department=p.get('department')??'',classification=p.get('classification')??'',status=p.get('status')??'',model=p.get('model')??'',project=p.get('project')??'',year=Number(p.get('year')||0),months=Number(p.get('months')||0),q=(p.get('q')??'').trim().slice(0,100)
   if(year&&(!Number.isInteger(year)||year<2000||year>2200)||!Number.isInteger(months)||months<0||months>240)return problem(400,'필터를 확인하세요.')

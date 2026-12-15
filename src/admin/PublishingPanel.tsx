@@ -4,9 +4,9 @@ import { pdfName } from '../../shared/pdf'
 import { PdfActions, PdfDialog, type PdfResource } from '../pdf/PdfDialog'
 import { adminFetch, assetUrl, editUrl, equipmentApi, mutate } from './admin-client'
 
-export function PublishingPanel({ id, slug, revisionId, editVersion, publicationId, disabled, draft, name, model, onPublish }: {
+export function PublishingPanel({ id, slug, revisionId, editVersion, publicationId, disabled, draft, name, model, onPublish, hidePublish = false }: {
   id: string; slug: string; revisionId?: string; editVersion?: number; publicationId: string | null;
-  disabled: boolean; draft: boolean; name: string; model: string | null; onPublish: () => void
+  disabled: boolean; draft: boolean; name: string; model: string | null; onPublish: () => void; hidePublish?: boolean
 }) {
   const [review, setReview] = useState<PdfReview | null>()
   const [busy, setBusy] = useState<'generate' | 'publish'>()
@@ -54,7 +54,7 @@ export function PublishingPanel({ id, slug, revisionId, editVersion, publication
     <h2>게시 및 통합 PDF</h2>
     {error && <p role="alert">{error}</p>}
     {published && <p role="status">게시했습니다. <a href={`/equipment/${slug}`}>공개 장비 상세페이지 열기</a></p>}
-    {draft && <>
+    {draft && !hidePublish && <>
       <p className="muted">수정본을 저장한 뒤 연결 파일을 <a href="/admin/materials?scope=working" target="_blank" rel="noreferrer">자료 관리</a>에서 확인하세요. 검증된 파일은 장비정보 게시와 함께 공개됩니다.</p>
       <div className="publishing-review">
         <a href={editUrl(id) + '/preview'} target="_blank" rel="noreferrer">사용자 화면 검토</a>

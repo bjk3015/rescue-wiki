@@ -43,6 +43,9 @@ jobs:
       - run: npm run check:experience
         env:
           CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      - run: npm run check:step64
+        env:
+          CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
       - run: npm run check:measurements
         env:
           CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}

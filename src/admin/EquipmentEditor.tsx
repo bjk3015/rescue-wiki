@@ -72,6 +72,8 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
   const [error, setError] = useState('')
   const [savedOnce, setSavedOnce] = useState(false)
   const [uploaded, setUploaded] = useState(false)
+  const [publishing,setPublishing] = useState(false)
+  const [publishStatus,setPublishStatus] = useState('')
   const [publication, setPublication] = useState({ id: item?.publicationId ?? null, name: item?.publishedName })
   const snapshot = JSON.stringify({ fields, content })
   const savedContent = (JSON.parse(saved) as { content?: EditableContent }).content
@@ -102,12 +104,35 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
       setSaved(snapshot)
       setSavedOnce(true)
       setUploaded(false)
+      return next
     } catch (reason) {
       setError((reason as Error).message)
+      return null
     } finally {
       busy.current = false
       setSaving(false)
     }
+  }
+
+  async function saveAndPublish() {
+    if (!id || !canSave || uploading || expired || !window.confirm('사용자 화면과 공개할 연결 자료를 확인했습니까? 저장한 뒤 장비정보를 게시합니다.')) return
+    setPublishing(true);setPublishStatus('')
+    try {
+      const next = dirty ? await save() : revision
+      if (!next?.revisionId) return
+      const expected = {revisionId:next.revisionId,editVersion:next.editVersion,publicationId:publication.id}
+      await mutate(equipmentApi(id)+'/publish','POST',expected)
+      setPublication({id:next.revisionId,name:fields.name})
+      setPublishStatus('장비정보를 게시했습니다. 통합 PDF 상태를 확인 중입니다.')
+      try {
+        const review = await adminFetch<{revisionId:string;editVersion:number;state:string}|null>(equipmentApi(id)+'/pdf')
+        if (review?.revisionId!==next.revisionId || review.editVersion!==next.editVersion || review.state!=='ready') {
+          await mutate(equipmentApi(id)+'/pdf','POST',{...expected,publicationId:next.revisionId})
+          setPublishStatus('장비정보를 게시했습니다. 통합 PDF 갱신을 시작했습니다. 아래에서 완료 상태를 확인하세요.')
+        } else setPublishStatus('장비정보를 게시했습니다. 동일한 통합 PDF를 재사용했습니다.')
+      } catch (reason) {setPublishStatus(`장비정보는 게시됐습니다. 통합 PDF 갱신은 실패했습니다: ${(reason as Error).message} 아래에서 PDF만 다시 시도하세요.`)}
+    } catch (reason) {setError((reason as Error).message)}
+    finally {setPublishing(false)}
   }
 
   async function upload(kind: UploadKind, file: File) {
@@ -188,11 +213,13 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
           : dirty ? uploaded ? '파일 업로드 완료 · 연결을 저장하세요.' : '저장하지 않은 변경사항이 있습니다.'
           : savedOnce ? '저장 완료' : '변경사항은 저장 버튼을 눌러 반영합니다.'}</p>
         <button type="button" className="button button-primary" disabled={!dirty || !canSave || saving || editingDisabled}
-          onClick={() => void save()}>{error ? '저장 다시 시도' : '지금 저장'}</button>
+          onClick={() => void save()}>{error ? '저장 다시 시도' : '임시저장'}</button>
+        <button type="button" className="button button-primary" disabled={!canSave || saving || publishing || editingDisabled} onClick={() => void saveAndPublish()}>{publishing?'저장 및 게시 중…':'저장 및 게시'}</button>
         {error && <button type="button" className="button button-quiet" disabled={Boolean(expired)}
           onClick={() => void fetchLatest()}>최신 버전 확인</button>}
       </div>
       {error && <p role="alert">{error}</p>}
+      {publishStatus && <p role="status">{publishStatus}</p>}
       {latest && <div>
         <p>서버의 최신 버전은 {latest.editVersion}입니다. 장비명은 {latest.name}입니다.</p>
         <a href={editUrl(item.id) + '/preview'} target="_blank" rel="noreferrer">최신 저장본 미리보기</a>
@@ -242,6 +269,6 @@ export function EquipmentEditor({ item, categories, expired, renew }: { item?: A
       revisionId={revision.revisionId} editVersion={revision.editVersion} publicationId={publication.id}
       onPublish={() => setPublication({id: revision.revisionId!, name:fields.name})}
       disabled={dirty || saving || uploading || Boolean(expired) || Boolean(error)} draft={Boolean(hasDraft)}
-      name={fields.name} model={fields.model || null} />}
+      name={fields.name} model={fields.model || null} hidePublish />}
   </div>
 }

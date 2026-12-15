@@ -4,6 +4,7 @@ import { serveFile, type StoredFile } from './file-response'
 import { readBytes, verifyUpload, uploadValidationVersion } from './content-assets'
 import { sha256 } from './sha256'
 import { youtubeSource } from '../shared/content-document'
+import { publicCalibration } from './public-calibration'
 import { quotaParams, uploadQuota, uploadQuotaGuard, type UsageEnv } from './usage'
 
 type Model = { id:string; public_slug:string; source_equipment_id:string|null; revision_id:string; name:string; manufacturer:string|null; model_name:string|null; cover_asset_id:string|null; edit_version:number; published_id:string|null; sealed_at:string|null; deleted_at:string|null; specs_json:string; usage_text:string; maintenance_text:string; precautions_text:string; videos_json:string }
@@ -23,6 +24,7 @@ const summary = `SELECT p.public_slug AS slug,coalesce(src.name,p.name) AS name,
 export async function publicMeasurements(request:Request,url:URL,env:PublicEnv) {
   const db=env.DB.withSession('first-primary')
   const path=url.pathname
+  if(path.startsWith('/api/measurements/calibration/'))return publicCalibration(request,url,env)
   if (request.method!=='GET' && request.method!=='HEAD') return problem(405,'지원하지 않는 요청 방식입니다.')
   if (path==='/api/measurements/models') {
     const q=(url.searchParams.get('q')??'').trim().slice(0,100)

@@ -129,7 +129,7 @@ test('검교정, 공유 성적서, 사업 복제와 관리자 접근',async()=>{
   const archive=await (await call('/api/admin/backup/'+archiveId,200)).text()
   const temp=await mkdtemp(join(tmpdir(),'calibration-backup-'))
   try{const filePath=join(temp,'archive.json');await writeFile(filePath,archive);const summary=await restoreBackup(filePath,true);assert.equal(summary.files,1);assert.equal(summary.tables.measurement_calibration_events,6)
-   const legacy=JSON.parse(archive);legacy.schema=12;for(const row of legacy.tables.measurement_devices)delete row.calibration_public;for(const row of legacy.tables.measurement_projects)delete row.public_visible;const oldPath=join(temp,'schema-12.json');await writeFile(oldPath,JSON.stringify(legacy));assert.equal((await restoreBackup(oldPath,true)).verified,true)
+   const legacy=JSON.parse(archive);legacy.schema=12;delete legacy.tables.equipment_revision_departments;for(const row of legacy.tables.equipment_revisions)delete row.departments_public;for(const row of legacy.tables.measurement_devices)delete row.calibration_public;for(const row of legacy.tables.measurement_projects)delete row.public_visible;const oldPath=join(temp,'schema-12.json');await writeFile(oldPath,JSON.stringify(legacy));assert.equal((await restoreBackup(oldPath,true)).verified,true)
   }finally{await rm(temp,{recursive:true,force:true})}
   assert.equal((await env.DB.prepare('PRAGMA foreign_key_check').all()).results.length,0)
  }finally{await close()}

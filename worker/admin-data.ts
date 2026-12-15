@@ -13,6 +13,7 @@ const rows = `${categoryPaths}, managed AS (
     draft.id AS draftId, r.edit_version AS editVersion, r.name, r.manufacturer, r.model,
     r.category_id AS categoryId, '03-' || p.path AS categoryCode, p.label AS categoryLabel,
     r.service_life_years AS serviceLife, r.change_note AS note, r.cover_asset_id AS coverId,
+    r.departments_public AS departmentsPublic,
     e.created_at AS createdAt, r.updated_at AS updatedAt
   FROM equipment e
   LEFT JOIN equipment_publications pub ON pub.equipment_id = e.id
@@ -60,12 +61,21 @@ export async function categories(db: D1DatabaseSession) {
   return json((await db.prepare(`${categoryPaths} SELECT id, parent_id AS parentId, code, name, label FROM paths ORDER BY path`).all()).results)
 }
 
+export async function equipmentDepartments(db: D1DatabaseSession) {
+  return json((await db.prepare(`SELECT d.id,d.name,s.name AS stationName,d.active
+    FROM measurement_org_units d JOIN measurement_org_units s ON s.id=d.parent_id
+    WHERE d.unit_type='department' AND (d.name='구조대' OR d.name LIKE '%안전센터')
+    ORDER BY s.name,d.sort_order,d.name`).all()).results)
+}
+
 export async function equipmentDetail(db: D1DatabaseSession, id: string) {
-  return db.prepare(`${rows} SELECT managed.*,
+  const item=await db.prepare(`${rows} SELECT managed.*,
     (SELECT json_group_array(alias) FROM (SELECT alias FROM equipment_aliases WHERE revision_id = managed.revisionId ORDER BY alias)) AS aliases,
     EXISTS(SELECT 1 FROM publishable_equipment_revisions WHERE id = managed.revisionId) AS publishable,
-    (SELECT name FROM equipment_revisions WHERE id = publicationId) AS publishedName
-    FROM managed WHERE id = ?`).bind(id).first<Omit<AdminDetail, 'aliases'> & { aliases: string }>()
+    (SELECT name FROM equipment_revisions WHERE id = publicationId) AS publishedName,
+    (SELECT json_group_array(department_id) FROM equipment_revision_departments WHERE revision_id=managed.revisionId) AS departmentIds
+    FROM managed WHERE id = ?`).bind(id).first<Omit<AdminDetail, 'aliases' | 'departmentIds'> & { aliases: string; departmentIds: string }>()
+  return item ? {...item,aliases:JSON.parse(item.aliases) as string[],departmentIds:JSON.parse(item.departmentIds) as string[],departmentsPublic:Boolean(item.departmentsPublic)} : null
 }
 
 const textValue = (value: unknown, max: number): value is string | null =>
@@ -98,12 +108,21 @@ export async function readBasic(request: Request, db: D1DatabaseSession) {
     || (body.serviceLife !== null && (!Number.isSafeInteger(body.serviceLife) || body.serviceLife < 1))
     || !Array.isArray(body.aliases) || body.aliases.length > 40
     || !body.aliases.every((alias: unknown) => typeof alias === 'string' && alias.length <= 200)) return null
+  const departmentIds: unknown = body.departmentIds ?? []
+  if (!Array.isArray(departmentIds) || departmentIds.length > 100 || !departmentIds.every((id) => typeof id === 'string' && /^[\w-]{1,100}$/.test(id))
+    || new Set(departmentIds).size !== departmentIds.length || (body.departmentsPublic !== undefined && typeof body.departmentsPublic !== 'boolean')) return null
+  if (departmentIds.length) {
+    const found = await db.prepare(`SELECT id FROM measurement_org_units WHERE unit_type='department'
+      AND (name='구조대' OR name LIKE '%안전센터') AND id IN (${departmentIds.map(() => '?').join(',')})`).bind(...departmentIds).all()
+    if (found.results.length !== departmentIds.length) return null
+  }
   if (!await db.prepare('SELECT id FROM categories WHERE id = ?').bind(body.categoryId).first()) return null
   const basic: BasicEquipment = {
     name: body.name.trim(), manufacturer: body.manufacturer?.trim() || null,
     model: body.model?.trim() || null, note: body.note?.trim() || null,
     categoryId: body.categoryId, serviceLife: body.serviceLife,
     aliases: [...new Set<string>(body.aliases.map((alias: string) => alias.trim()).filter(Boolean))],
+    departmentIds: departmentIds as string[], departmentsPublic: body.departmentsPublic === true,
   }
   return { basic, revisionId: body.revisionId, editVersion: body.editVersion, content: body.content as unknown }
 }
@@ -117,6 +136,12 @@ const values = (basic: Omit<BasicEquipment, 'aliases'>) => [
   basic.categoryId, basic.name, basic.manufacturer, basic.model, basic.serviceLife, basic.note,
 ]
 
+function addDepartments(db: D1DatabaseSession, revisionId: string, ids: string[], condition='id=?', guard:unknown[]=[revisionId]) {
+  return db.prepare(`INSERT INTO equipment_revision_departments(revision_id,department_id)
+    SELECT ?,value FROM json_each(?) WHERE EXISTS(SELECT 1 FROM equipment_revisions WHERE ${condition})`)
+    .bind(revisionId,JSON.stringify(ids),...guard)
+}
+
 const active = 'SELECT 1 FROM equipment WHERE id = ? AND deleted_at IS NULL'
 
 export async function createEquipment(db: D1DatabaseSession, basic: BasicEquipment, editor: string) {
@@ -126,9 +151,10 @@ export async function createEquipment(db: D1DatabaseSession, basic: BasicEquipme
   await db.batch([
     db.prepare('INSERT INTO equipment(id, public_slug) VALUES (?, ?)').bind(id, slug),
     db.prepare(`INSERT INTO equipment_revisions
-      (id, equipment_id, revision_no, category_id, name, manufacturer, model, service_life_years, change_note, editor_id)
-      VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`).bind(revisionId, id, ...values(basic), editor),
+      (id, equipment_id, revision_no, category_id, name, manufacturer, model, service_life_years, change_note, editor_id,departments_public)
+      VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(revisionId, id, ...values(basic), editor,Number(basic.departmentsPublic)),
     addAliases(db, revisionId, basic.aliases, 'SELECT 1', []),
+    addDepartments(db, revisionId, basic.departmentIds ?? []),
   ])
   return json({ id, slug }, 201)
 }
@@ -151,6 +177,8 @@ function copyContent(db: D1DatabaseSession, source: string, target: string, same
       JOIN content_items next ON next.revision_id = ?2 AND next.section = old.section AND next.position = old.position
       WHERE old.revision_id = ?1`).bind(source, target),
   ]
+  if (sameEquipment) statements.push(db.prepare(`INSERT INTO equipment_revision_departments SELECT ?2,department_id FROM equipment_revision_departments
+    WHERE revision_id=?1 AND ${exists}`).bind(source,target))
   if (sameEquipment) statements.push(db.prepare(`INSERT INTO content_images(content_id, asset_id)
     SELECT next.id, i.asset_id FROM content_images i JOIN content_items old ON old.id = i.content_id
     JOIN content_items next ON next.revision_id = ?2 AND next.section = old.section AND next.position = old.position
@@ -171,7 +199,9 @@ export async function saveEquipment(db: D1DatabaseSession, id: string, request: 
   const coverId = content === undefined ? item.coverId : content.coverId
   const { basic } = input
   const unchanged = values(basic).every((value, index) => value === values(item)[index])
-    && JSON.stringify([...basic.aliases].sort()) === JSON.stringify((JSON.parse(item.aliases) as string[]).sort())
+    && JSON.stringify([...basic.aliases].sort()) === JSON.stringify([...item.aliases].sort())
+    && Boolean(basic.departmentsPublic) === Boolean(item.departmentsPublic)
+    && JSON.stringify([...(basic.departmentIds ?? [])].sort()) === JSON.stringify([...item.departmentIds].sort())
   if (unchanged && !content) return json({ revisionId: item.revisionId, editVersion: item.editVersion })
 
   if (!item.draftId) {
@@ -179,13 +209,15 @@ export async function saveEquipment(db: D1DatabaseSession, id: string, request: 
     const [result] = await db.batch([
       db.prepare(`${rows} INSERT INTO equipment_revisions
         (id, equipment_id, revision_no, category_id, name, manufacturer, model, service_life_years,
-          change_note, cover_asset_id, editor_id, based_on_revision_id, edit_version)
+          change_note, cover_asset_id, editor_id, based_on_revision_id, edit_version,departments_public)
         SELECT ?, r.equipment_id, (SELECT max(revision_no) + 1 FROM equipment_revisions WHERE equipment_id = m.id),
-          ?, ?, ?, ?, ?, ?, ?, ?, r.id, 1
+          ?, ?, ?, ?, ?, ?, ?, ?, r.id, 1, ?
         FROM managed m JOIN equipment_revisions r ON r.id = m.revisionId
         WHERE m.id = ? AND m.revisionId = ? AND m.editVersion = ? AND m.draftId IS NULL
-          AND m.publicationId IS ?`).bind(target, ...values(basic), coverId, editor, id, item.revisionId, item.editVersion, item.publicationId),
+          AND m.publicationId IS ?`).bind(target, ...values(basic), coverId, editor,Number(basic.departmentsPublic), id, item.revisionId, item.editVersion, item.publicationId),
       ...copyContent(db, item.revisionId, target, true),
+      db.prepare('DELETE FROM equipment_revision_departments WHERE revision_id=?').bind(target),
+      addDepartments(db,target,basic.departmentIds ?? []),
       addAliases(db, target, basic.aliases, 'SELECT 1 FROM equipment_revisions WHERE id = ?', [target]),
       ...(content ? writeContent(db, target, content, 'id = ?', [target]) : []),
     ])
@@ -197,14 +229,16 @@ export async function saveEquipment(db: D1DatabaseSession, id: string, request: 
   const exists = `SELECT 1 FROM equipment_revisions WHERE ${condition}`
   const result = await db.batch([
     db.prepare(`DELETE FROM equipment_aliases WHERE revision_id = ? AND EXISTS (${exists})`).bind(item.revisionId, ...guard),
+    db.prepare(`DELETE FROM equipment_revision_departments WHERE revision_id = ? AND EXISTS (${exists})`).bind(item.revisionId,...guard),
+    addDepartments(db,item.revisionId,basic.departmentIds ?? [],condition,guard),
     addAliases(db, item.revisionId, basic.aliases, exists, guard),
     db.prepare(`UPDATE content_items SET generated_asset_id = NULL
       WHERE revision_id = ? AND generated_asset_id IS NOT NULL
         AND EXISTS (${exists})`).bind(item.revisionId, ...guard),
     ...(content ? writeContent(db, item.revisionId, content, condition, guard) : []),
     db.prepare(`UPDATE equipment_revisions SET category_id = ?, name = ?, manufacturer = ?, model = ?,
-      service_life_years = ?, change_note = ?, cover_asset_id = ?, editor_id = ?, updated_at = CURRENT_TIMESTAMP, edit_version = edit_version + 1
-      WHERE ${condition}`).bind(...values(basic), coverId, editor, ...guard),
+      service_life_years = ?, change_note = ?, cover_asset_id = ?, editor_id = ?, departments_public=?, updated_at = CURRENT_TIMESTAMP, edit_version = edit_version + 1
+      WHERE ${condition}`).bind(...values(basic), coverId, editor,Number(basic.departmentsPublic), ...guard),
   ])
   return result.at(-1)?.meta.changes ? json({ revisionId: item.revisionId, editVersion: item.editVersion + 1 }) : conflict()
 }
@@ -241,7 +275,7 @@ export async function duplicateEquipment(db: D1DatabaseSession, sourceId: string
       (id, equipment_id, revision_no, category_id, name, manufacturer, model, service_life_years, editor_id)
       SELECT ?, ?, 1, category_id, name, manufacturer, model, service_life_years, ?
       FROM equipment_revisions WHERE id = ? AND EXISTS (${active})`).bind(target, id, editor, source.revisionId, id),
-    addAliases(db, target, JSON.parse(source.aliases), 'SELECT 1 FROM equipment_revisions WHERE id = ?', [target]),
+    addAliases(db, target, source.aliases, 'SELECT 1 FROM equipment_revisions WHERE id = ?', [target]),
     ...copyContent(db, source.revisionId, target, false),
     db.prepare(`UPDATE content_items SET document_json = (
       SELECT value ->> '$.document' FROM json_each(?1) WHERE value ->> '$.key' = editor_key
@@ -286,9 +320,9 @@ export async function restoreRevision(db: D1DatabaseSession,id:string,source:str
   const target = crypto.randomUUID()
   const [inserted] = await db.batch([
     db.prepare(`INSERT INTO equipment_revisions(id,equipment_id,revision_no,category_id,name,manufacturer,model,
-      service_life_years,change_note,cover_asset_id,editor_id,based_on_revision_id)
+      service_life_years,change_note,cover_asset_id,editor_id,based_on_revision_id,departments_public)
       SELECT ?,r.equipment_id,(SELECT max(revision_no)+1 FROM equipment_revisions WHERE equipment_id=e.id),
-      r.category_id,r.name,r.manufacturer,r.model,r.service_life_years,'이전 버전에서 복원',r.cover_asset_id,?,r.id
+      r.category_id,r.name,r.manufacturer,r.model,r.service_life_years,'이전 버전에서 복원',r.cover_asset_id,?,r.id,r.departments_public
       FROM equipment_revisions r JOIN equipment e ON e.id=r.equipment_id
       WHERE e.id=? AND r.id=? AND r.sealed_at IS NOT NULL AND e.deleted_at IS NULL
       AND NOT EXISTS(SELECT 1 FROM equipment_revisions WHERE equipment_id=e.id AND sealed_at IS NULL)`)

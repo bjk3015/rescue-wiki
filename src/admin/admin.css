@@ -144,3 +144,6 @@
 .device-history-scroll { overflow-y: auto; display: grid; gap: .65rem; min-height: 0; }
 .device-history-scroll pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .78rem; }
 .admin-actions [aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); border: 1px solid var(--accent); }
+.equipment-department-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:.5rem 1rem; margin:.75rem 0; }
+.admin-form .equipment-department-options label,.admin-form .equipment-department-public { display:flex; align-items:center; gap:.55rem; min-height:40px; }
+.admin-form .equipment-department-options input,.admin-form .equipment-department-public input { width:auto; flex:none; }

@@ -8,6 +8,8 @@ export interface BasicEquipment {
   serviceLife: number | null
   note: string | null
   aliases: string[]
+  departmentIds?: string[]
+  departmentsPublic?: boolean
 }
 
 export interface AdminEquipment extends Omit<BasicEquipment, 'aliases'> {
@@ -29,6 +31,8 @@ export interface AdminDetail extends AdminEquipment {
   aliases: string[]
   publishable: boolean
   publishedName: string | null
+  departmentIds: string[]
+  departmentsPublic: boolean
 }
 
 export interface AdminCategory {

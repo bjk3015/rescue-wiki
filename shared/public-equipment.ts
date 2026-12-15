@@ -47,6 +47,7 @@ export interface EquipmentDetail extends EquipmentSummary {
   specs: { label: string; value: string }[]
   documents: DocumentItem[]
   videos: { title: string; source: string | null; description: string | null; url: string }[]
+  departments?: { id: string; name: string }[]
 }
 
 export const filePath = (id: string) => `/api/files/${encodeURIComponent(id)}`

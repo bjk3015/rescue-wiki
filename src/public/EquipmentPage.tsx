@@ -90,6 +90,7 @@ export function EquipmentArticle({ item, assetPath = filePath, backFallback }: {
           <dl className="basic-fields">
             <div><dt>제조사</dt><dd>{item.manufacturer ?? '미등록'}</dd></div>
             <div><dt>모델명</dt><dd>{item.model ?? '미등록'}</dd></div>
+            {Boolean(item.departments?.length) && <div><dt>보유 부서</dt><dd>{item.departments!.map(unit=>unit.name).join(', ')}</dd></div>}
             <div><dt>분류번호</dt><dd><a href={categoryPath(item.categoryPath)}>{item.categoryCode}</a>
               <p className="muted">{item.categoryLabel}</p></dd></div>
             <div><dt>내용연수</dt><dd>{item.serviceLife === null ? '미등록' : `${item.serviceLife}년`}</dd></div>

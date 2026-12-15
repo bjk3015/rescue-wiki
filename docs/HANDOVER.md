@@ -106,3 +106,9 @@ STEP 6-4 검증환경 적용 결과(2026-12-14): PR #25 구현 커밋 `62724a5`�
 PR #25 사용자 검수 보완: 메인 인사이트 카드의 외곽/여백, 관리자 입력 간격, PC·모바일 세로사진 전체 표시, 실물장비의 검·교정 이력 팝업을 반영한다. `scripts/check-step64-visual.mjs`는 격리 D1/R2와 실제 세로형 가상 이미지를 이용해 390/1440px 라이트·다크 목록/상세를 브라우저 픽셀로 검증한다. `scripts/check-measurement-calibration.mjs`는 검·교정 팝업의 기존 이력·정정·성적서 접근을 검증한다. 변경은 화면과 시험에 한정하며 운영환경은 유지한다.
 
 보완 커밋 `c34ce76`의 GitHub CI 실행 `49423303537`에서 전체 검증 통과. 검증 Worker 버전 `1a9682ac-c32b-4557-8c7e-171035ff226c`으로 재배포하고 공개 첫 화면 HTTP 200을 확인했다. DB 마이그레이션 및 운영 배포는 하지 않았다. 실제 관리자 Access 세션의 화면 재확인은 사용자 최종 검수 항목이다.
+
+## STEP 7-1 진행 상태
+
+최신 main `622e493`에서 별도 `feat/equipment-department-filter` 브랜치로 구조장비의 보유 부서 연계 및 공개 필터를 개발한다. 기존 측정장비 조직 정보를 재사용하고 새 마이그레이션은 0015다. 검증환경에만 배포하며 운영 `info`는 변경하지 않는다. 관리자·공개 보유 정보의 분리와 사용자 LocalStorage 선택은 `docs/REQUIREMENTS.md`, `docs/DESIGN.md`, `docs/ACCEPTANCE.md`를 따른다.
+
+STEP 7-1 검증환경 적용 결과(2026-12-15): PR #26 구현 커밋 `d8fcd5e`의 CI 실행 `49467335457`에서 전체 검사 통과. 검증 D1·R2 전체 백업은 저장소 밖 `/workspace/step71-staging-backups/pre-0015`에 임시 보관하며 R2 26개 객체의 무결성과 격리 복원(`/workspace/step71-staging-backups/isolated-restore`)을 확인했다. dry-run 후 검증 D1에 `0015_equipment_departments.sql`을 적용하고 Worker `a1682dc0-0ebe-4e28-a8c6-c692742d25fe`를 배포했다. 배포 전후 기존 D1 테이블 지문은 일치하고 무결성은 `ok`다. 공개 API의 전체 장비 5건·부서 선택지 6곳·공개 승인된 구조대 보유 연결 0건을 확인했다. 관리자 경로는 Access 로그인으로 이동하고 Secret 5종과 검증 D1·R2 바인딩이 유지된다. 운영 `info` 버전은 변경되지 않았다. 실제 관리자 세션에서 체크박스 저장·게시 동선은 사용자 최종 검수 항목이며 이 백업 경로는 영구 보관처가 아니다.

@@ -237,3 +237,7 @@ erDiagram
 ### STEP 6-4 공개 검·교정 (마이그레이션 0014)
 
 `measurement_devices.calibration_public`과 `measurement_projects.public_visible`은 `INTEGER NOT NULL DEFAULT 0`이다. 기존 행은 비공개 상태로 유지된다. 공개 쿼리는 두 승인 상태와 공개 측정모델 뷰를 서버에서 검사하고 반환 열을 제한한다. 성적서·사업 파일의 R2 객체 경로와 관리자 전용 접근 제어는 바꾸지 않는다. 0014는 기존 행·QR·파일을 수정하지 않는다.
+
+### 0015 구조장비 보유 부서
+
+`equipment_revisions.departments_public`은 기본 0이며 기존 공개본은 보유 정보를 노출하지 않는다. `equipment_revision_departments(revision_id,department_id)`는 장비 수정 버전과 기존 측정장비 조직 부서를 연결한다. 동일 장비의 공개본과 작업본이 별도 연결을 유지하므로 임시저장만으로 공개 필터가 변하지 않는다. 기존 장비·수정이력·측정 실물장비 스키마와 공개 주소는 변경하지 않는다.

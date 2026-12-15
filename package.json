@@ -25,11 +25,12 @@
     "backup:full": "node scripts/backup-full.mjs",
     "check:experience": "node --experimental-strip-types --test scripts/check-user-experience.mjs scripts/check-usage-runtime.mjs",
     "check:step64": "node --test scripts/check-step64-visual.mjs",
-    "check": "npm run check:data && npm run check:public && npm run check:admin && npm run check:content && npm run check:pdf && npm run check:operations && npm run check:readiness && npm run check:experience && npm run check:measurements && npm run check:devices && npm run check:calibration && npm run check:excel",
+    "check": "npm run check:data && npm run check:public && npm run check:admin && npm run check:content && npm run check:pdf && npm run check:operations && npm run check:readiness && npm run check:experience && npm run check:measurements && npm run check:devices && npm run check:calibration && npm run check:excel && npm run check:departments",
     "check:measurements": "node --test scripts/check-measurements.mjs",
     "check:devices": "node --test scripts/check-measurement-devices.mjs",
     "check:calibration": "node --test scripts/check-measurement-calibration.mjs",
-    "check:excel": "node --experimental-strip-types --test scripts/check-measurement-excel.mjs"
+    "check:excel": "node --experimental-strip-types --test scripts/check-measurement-excel.mjs",
+    "check:departments": "node --test scripts/check-equipment-departments.mjs"
   },
   "dependencies": {
     "@cloudflare/puppeteer": "2.0.1",

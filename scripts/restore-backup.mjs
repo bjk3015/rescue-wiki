@@ -12,11 +12,12 @@ const invariant = (condition, message) => { if (!condition) throw new Error(mess
 export async function restoreBackup(file, apply = false) {
   invariant((await stat(file)).size <= backupLimit,'백업 크기 한도를 초과했습니다.')
   const archive = JSON.parse(await readFile(file,'utf8'))
-  invariant(archive?.version === backupVersion && [5, 6, 7, 8, 9, 10, 11, 12, backupSchema].includes(archive.schema) && Number.isFinite(Date.parse(archive.createdAt)), '백업 형식 또는 스키마 버전이 일치하지 않습니다.')
+  invariant(archive?.version === backupVersion && [5, 6, 7, 8, 9, 10, 11, 12, 13, backupSchema].includes(archive.schema) && Number.isFinite(Date.parse(archive.createdAt)), '백업 형식 또는 스키마 버전이 일치하지 않습니다.')
   const added = ['insight_revisions','insight_publications','asset_removals']
   const calibrationTables = ['measurement_projects','measurement_project_targets','measurement_calibration_events','measurement_certificates','measurement_event_certificates','measurement_project_files']
   const deviceTables = ['measurement_org_units','measurement_lookup_values','measurement_devices','measurement_schedules','measurement_device_events','measurement_audit_log']
-  const sourceTables = backupTables.filter(table=>(archive.schema>=12 || table!=='measurement_import_receipts')
+  const sourceTables = backupTables.filter(table=>(archive.schema>=14 || table!=='equipment_revision_departments')
+    && (archive.schema>=12 || table!=='measurement_import_receipts')
     && (archive.schema>=11 || !calibrationTables.includes(table))
     && (archive.schema>=10 || !deviceTables.includes(table))
     && (archive.schema>=9 || !table.startsWith('measurement_'))
@@ -32,6 +33,7 @@ export async function restoreBackup(file, apply = false) {
     archive.tables.measurement_devices = (archive.tables.measurement_devices ?? []).map(row=>({...row,calibration_public:0}))
     archive.tables.measurement_projects = (archive.tables.measurement_projects ?? []).map(row=>({...row,public_visible:0}))
   }
+  if (archive.schema < 14) archive.tables.equipment_revisions = archive.tables.equipment_revisions.map(row=>({...row,departments_public:0}))
   invariant(Array.isArray(archive.files),'파일 목록이 누락되었습니다.')
   const assets = new Map([...archive.tables.assets.filter(asset=>asset.access_state !== 'pending').map(asset=>[asset.object_key,asset]),
     ...(archive.tables.asset_removals ?? []).filter(row=>row.backup_key).map(row=>[row.backup_key,row])])

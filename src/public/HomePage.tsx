@@ -3,6 +3,7 @@ import {
   Scissors, Shield, Weight, Wrench,
 } from 'lucide-react'
 import { SearchForm } from './SearchForm'
+import { DepartmentSelect } from './DepartmentSelect'
 import { equipmentCategories } from '../data/equipment-categories'
 import { categoryPath } from './public-paths'
 
@@ -27,6 +28,7 @@ export function HomePage() {
       </section>
       <section className="categories" aria-labelledby="equipment-heading">
         <h2 id="equipment-heading"><LayoutGrid size={21} aria-hidden="true" /> 구조장비</h2>
+        <DepartmentSelect />
         <ul className="category-grid">
           {equipmentCategories.map(({ code, name }) => {
             const Icon = categoryIcons[code]

@@ -28,7 +28,7 @@ export function createWorker(admin = adminHandler(), verify: ChallengeVerifier =
         try { return await publicMeasurements(request,url,env) }
         catch (error) { console.error('Measurement request failed',error); return json({error:'Service Unavailable'},503) }
       }
-      const known = /^\/api\/(?:health$|equipment(?:\/|$)|categories\/|files\/|references\/)/.test(url.pathname)
+      const known = /^\/api\/(?:health$|equipment-departments$|equipment(?:\/|$)|categories\/|files\/|references\/)/.test(url.pathname)
       if (!known) return json({ error: 'Not Found' }, 404)
       if (request.method !== 'GET' && !(request.method === 'HEAD' && /^\/api\/(files|references)\//.test(url.pathname))) {
         return Response.json(

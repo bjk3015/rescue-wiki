@@ -6,12 +6,16 @@ const [width, height] = PageSizes.A4
 
 export type PdfPart = { bytes: Uint8Array; printed: true } | { load: () => Promise<Uint8Array>; key: string; printed?: false }
 
-export async function combinePdf(parts: PdfPart[]) {
+export async function combinePdf(parts: PdfPart[], attachmentTitles?: Uint8Array) {
   if (parts.length === 1 && parts[0].printed) {
     const source = await checkedPdf(parts[0].bytes)
     return {bytes:await numberPages(source), pages:source.getPageCount()}
   }
   const combined = await PDFDocument.create()
+  const titles = attachmentTitles ? await checkedPdf(attachmentTitles) : null
+  const attachmentCount = parts.filter(part => !part.printed).length
+  if (attachmentCount !== (titles?.getPageCount() ?? 0)) throw new Error('첨부 PDF 제목 쪽수를 확인하세요.')
+  let titleIndex = 0
   const printedPages = new Set<number>()
   const occurrences = new Map<string,number>()
   for (const part of parts) if (!part.printed) occurrences.set(part.key,(occurrences.get(part.key) ?? 0)+1)
@@ -33,7 +37,7 @@ export async function combinePdf(parts: PdfPart[]) {
       }
       continue
     }
-    for (const sourcePage of source.getPages()) {
+    for (const [sourceIndex,sourcePage] of source.getPages().entries()) {
       const box = sourcePage.getCropBox()
       const rotation = ((sourcePage.getRotation().angle % 360) + 360) % 360
       if (rotation % 90 || ![box.x, box.y, box.width, box.height].every(Number.isFinite)
@@ -41,13 +45,18 @@ export async function combinePdf(parts: PdfPart[]) {
       const sideways = rotation === 90 || rotation === 270
       const displayWidth = sideways ? box.height : box.width
       const displayHeight = sideways ? box.width : box.height
-      const scale = Math.min(1, (width - 24) / displayWidth, (height - 32) / displayHeight)
+      // The first page sits below its printed title; later pages keep their previous dimensions.
+      const titled = sourceIndex === 0
+      const availableWidth = titled ? width - 85 : width - 24
+      const availableHeight = titled ? height - 250 : height - 32
+      const scale = Math.min(1, availableWidth / displayWidth, availableHeight / displayHeight)
       const drawnWidth = displayWidth * scale
       const drawnHeight = displayHeight * scale
       const x = (width - drawnWidth) / 2
-      const y = (height - drawnHeight) / 2 + 4
+      const y = titled ? 65 + (availableHeight - drawnHeight) / 2 : (height - drawnHeight) / 2 + 4
       // Empty uploaded pages need no embedded content stream.
-      const page = combined.addPage(PageSizes.A4)
+      const page = titled ? combined.addPage((await combined.copyPages(titles!,[titleIndex++]))[0]) : combined.addPage(PageSizes.A4)
+      if (titled) printedPages.add(combined.getPageCount()-1)
       if (!sourcePage.node.Contents()) continue
       const embedded = await combined.embedPage(sourcePage, { left: box.x, bottom: box.y, right: box.x + box.width, top: box.y + box.height })
       page.drawPage(embedded, { x: x + (rotation >= 180 ? drawnWidth : 0),

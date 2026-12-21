@@ -51,7 +51,26 @@ async function inspectOutput(bytes, name, temporary, slug, combined = false) {
     assert.ok(text.replace(/\s+/g, ' ').includes(required), `PDF 내용 누락 ${required}`)
   }
   assert.match(text, /1\s*\/\s*\d+/)
-  if (combined) for (const required of ['장비 기본정보', '장비 제원', '영상 검증', '관련 PDF 검증', '출처 및 참고자료']) assert.ok(text.includes(required), required)
+  if (combined) {
+    for (const required of ['장비 기본정보', '장비 제원', '영상 검증', '관련 PDF 검증', '가로형 첨부 검증', '출처 및 참고자료']) assert.ok(text.includes(required), required)
+    const pages = text.split('\f')
+    const originalPage = pages.findIndex(page => page.includes('관련 PDF 검증') && page.includes('관련 자료'))
+    assert.ok(originalPage >= 0, '첫 첨부 PDF 제목 페이지를 찾을 수 없습니다.')
+    const originalStem = output(temporary, 'attachment-first')
+    execFileSync('pdftoppm', ['-f', String(originalPage + 1), '-l', String(originalPage + 1), '-r', '72', '-singlefile', '-png', path, originalStem])
+    const raster = decode(await readFile(originalStem + '.png'))
+    let ink = 0
+    for (let y = Math.floor(raster.height * .28); y < Math.floor(raster.height * .75); y++)
+      for (let x = Math.floor(raster.width * .15); x < Math.floor(raster.width * .85); x++) {
+        const pixel = (y * raster.width + x) * raster.channels
+        if (raster.data[pixel] < 180 && raster.data[pixel + 1] < 180 && raster.data[pixel + 2] < 180) ink++
+      }
+    assert.ok(ink > 10, '첫 첨부 PDF의 영상 내용이 제목 아래에 있어야 합니다.')
+    const first = pages.find(page => page.includes('가로형 첨부 검증') && page.includes('LANDSCAPE FIRST'))
+    assert.ok(first, '가로형 PDF 첫 쪽과 제목이 같은 페이지에 있어야 합니다.')
+    assert.ok(pages.some(page => page.includes('LANDSCAPE SECOND') && !page.includes('가로형 첨부 검증')),
+      '두 번째 첨부 페이지는 제목 없이 이어져야 합니다.')
+  }
   const stem = output(temporary, name)
   execFileSync('pdftoppm', ['-f', '1', '-l', '1', '-r', '156', '-singlefile', '-png', path, stem])
   const bitmap = decode(await readFile(stem + '.png'))
@@ -127,12 +146,18 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   const cover = await upload(base, initial, '검증용 대표.png', 'cover', photo, 'image/png')
   const inline = await upload(base, initial, '검증용 본문.png', 'inline_image', photo, 'image/png')
   const original = await upload(base, initial, '원본 검증.pdf', 'uploaded_pdf', pdf, 'application/pdf')
+  const landscape = await PDFDocument.create()
+  landscape.addPage([PageSizes.A4[1],PageSizes.A4[0]]).drawText('LANDSCAPE FIRST',{x:100,y:300,size:20})
+  landscape.addPage([PageSizes.A4[1],PageSizes.A4[0]]).drawText('LANDSCAPE SECOND',{x:100,y:300,size:20})
+  const landscapeBytes = await landscape.save()
+  const landscapeFile = await upload(base, initial, '가로형 검증.pdf', 'uploaded_pdf', landscapeBytes, 'application/pdf')
   const notes = ['first-anchor', 'second-anchor'].map((anchor) => ({ anchor, referenceId: reference.id }))
   const usage = { key: 'print-usage', section: 'usage', title: '개별 PDF 검증', source: '출처 검증', description: null, mode: 'web',
     document: documentFixture(inline), schemaVersion: 1, fileId: null, footnotes: notes }
   const related = { key: 'print-related', section: 'related', title: '관련 PDF 검증', source: '원본 자료', description: null,
     mode: 'upload', document: null, schemaVersion: null, fileId: original, footnotes: [] }
-  const content = { coverId: cover, specs: [{ label: '검증 항목', value: '예시 값' }], documents: [usage, related],
+  const relatedLandscape = { ...related, key: 'print-related-landscape', title: '가로형 첨부 검증', fileId: landscapeFile }
+  const content = { coverId: cover, specs: [{ label: '검증 항목', value: '예시 값' }], documents: [usage, related, relatedLandscape],
     videos: [{ title: '영상 검증', source: 'YouTube', description: '원본 링크 예시', url: 'https://www.youtube.com/watch?v=example_123' }] }
   const draft = { ...initial, ...await change(base, 200, { ...basic, ...initial, content }, 'PUT') }
   const expected = { revisionId: draft.revisionId, editVersion: draft.editVersion, publicationId: null }
@@ -144,6 +169,7 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   assert.deepEqual(Buffer.from(await range.arrayBuffer()), pdf.subarray(0, 8))
   assert.equal((await api(base + '/files/' + original, 416, { headers: { Range: 'bytes=99999-' } })).headers.get('content-range'), `bytes */${pdf.length}`)
   assert.deepEqual(Buffer.from(await (await api(base + '/files/' + original)).arrayBuffer()), pdf)
+  assert.deepEqual(Buffer.from(await (await api(base + '/files/' + landscapeFile)).arrayBuffer()), Buffer.from(landscapeBytes))
   await api(base + '/files/' + original, 401, { headers: { Range: 'bytes=-8' }, auth: false })
 
   const ui = await print.browser.newPage()

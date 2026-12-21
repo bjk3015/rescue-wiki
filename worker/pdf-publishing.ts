@@ -125,7 +125,7 @@ function printContents(item: NonNullable<Awaited<ReturnType<typeof equipmentDeta
     ${item.serviceLife === null ? '' : `<p>내용연수 ${item.serviceLife}년</p>`}
     <h2>장비 제원</h2>${specs.length ? `<table><thead><tr><th>항목</th><th>제원</th></tr></thead><tbody>
     ${specs.map((row) => `<tr><th>${escapeHtml(row.label)}</th><td>${escapeHtml(row.value)}</td></tr>`).join('')}</tbody></table>` : '<p>등록된 제원이 없습니다.</p>'}`
-  const originals: FileInput[] = []
+  const originals: { file: FileInput; title: string; section: string }[] = []
   const continuous = [basic]
   for (const section of [...sectionOrder.slice(0, 3), 'videos', 'related']) {
     if (section === 'videos' && videos.length) {
@@ -136,13 +136,12 @@ function printContents(item: NonNullable<Awaited<ReturnType<typeof equipmentDeta
       if (body) continuous.push(`<h2>시연영상 정보</h2>${body}`)
     }
     const rows = documents.filter((entry) => entry.section === section)
-    if (rows.length) continuous.push(`<h2>${contentLabels[section as keyof typeof contentLabels]}</h2>`)
+    if (rows.some((entry) => !entry.uploadId)) continuous.push(`<h2>${contentLabels[section as keyof typeof contentLabels]}</h2>`)
     for (const entry of rows) {
       if (entry.uploadId) {
         const original = prepared.assetMap.get(entry.uploadId)
         if (!original) throw new Error('업로드 PDF 연결을 확인하세요.')
-        continuous.push(`<div class="source"><h3>${escapeHtml(entry.title)}</h3>${metadata(entry)}<p>원본 PDF는 통합본 끝의 첨부 자료에서 확인할 수 있습니다.</p></div>`)
-        originals.push(original)
+        originals.push({ file: original, title: entry.title, section: contentLabels[entry.section as keyof typeof contentLabels] })
         continue
       }
       const document: ContentNode = JSON.parse(entry.document ?? 'null')
@@ -166,7 +165,10 @@ function printContents(item: NonNullable<Awaited<ReturnType<typeof equipmentDeta
   const credits = documents.filter((entry) => entry.source).map((entry) => `<li>${escapeHtml(entry.title)} · ${escapeHtml(entry.source)}</li>`)
   const citations = unique.map((note) => `<li class="source">${linkedSource({ title: note.title!, url: new URL(referencePath(note.id), layout.origin).href })}</li>`)
   if (credits.length || citations.length) continuous.push(`<h2>출처 및 참고자료</h2><ul>${[...credits, ...citations].join('')}</ul>`)
-  return { html: layout.template('전체 장비정보', continuous.join('')), footer: layout.footer, originals }
+  const sheets = originals.map(({title,section}) => `<section class="attachment-sheet"><header>${layout.attachmentBrand}</header>
+    <h2>${escapeHtml(title)}</h2><p>${escapeHtml(section)}</p></section>`).join('')
+  return { html: layout.template('전체 장비정보', continuous.join('')), footer: layout.footer,
+    titleHtml: originals.length ? layout.attachmentTemplate(sheets) : null, originals }
 }
 
 type Equipment = NonNullable<Awaited<ReturnType<typeof equipmentDetail>>>
@@ -174,9 +176,11 @@ type Equipment = NonNullable<Awaited<ReturnType<typeof equipmentDetail>>>
 async function renderCombined(env: Env, item: Equipment, inputs: Awaited<ReturnType<typeof loadInputs>>,
   withPrinter: WithPrinter, usage: (ms:number) => void) {
   const prepared = await preparePrint(env,item,inputs)
-  const {html,footer,originals} = printContents(item,inputs,prepared)
-  const body = await withPrinter(env.BROWSER,(print:PrintPage) => print({html,footer}),usage)
-  return { body, originals, uploadBytes:prepared.uploadBytes }
+  const {html,footer,titleHtml,originals} = printContents(item,inputs,prepared)
+  const {body,titles} = await withPrinter(env.BROWSER,async (print:PrintPage) => ({
+    body:await print({html,footer}), titles:titleHtml ? await print({html:titleHtml,footer}) : undefined,
+  }),usage)
+  return { body, titles, originals, uploadBytes:prepared.uploadBytes }
 }
 
 async function inputHash(item: Equipment, inputs: Awaited<ReturnType<typeof loadInputs>>, env: Env, snapshot: string) {
@@ -312,11 +316,11 @@ export function pdfPublishing(withPrinter: WithPrinter = browserPrint) {
       }
       let browserMs = 0
       try {
-        const {body,originals,uploadBytes} = await renderCombined(env,item,inputs,withPrinter,ms => { browserMs = ms })
+        const {body,titles,originals,uploadBytes} = await renderCombined(env,item,inputs,withPrinter,ms => { browserMs = ms })
         if (body.length + uploadBytes > maxMergeInput) throw new Error('통합할 PDF의 합계가 24 MiB를 초과했습니다.')
         const parts: PdfPart[] = [{ bytes:body, printed:true }]
-        for (const original of originals) parts.push({ load: () => fileBytes(env.FILES,original), key:original.id })
-        const generated = await combinePdf(parts)
+        for (const {file} of originals) parts.push({ load: () => fileBytes(env.FILES,file), key:file.id })
+        const generated = await combinePdf(parts,titles)
         if (await completeGeneration(db,env,item,jobId,generated,browserMs)) return status(db,id,expected)
         throw new Error('PDF 생성 중 수정본 또는 공개 참고자료가 변경되었습니다.')
       } catch (error) {

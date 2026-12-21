@@ -56,7 +56,16 @@ export function printContext(item: AdminEquipment, service: string | undefined, 
     <h1>${escapeHtml(item.name)}</h1><p>${escapeHtml([item.manufacturer, item.model].filter(Boolean).join(' · '))}</p>
     <p class="metadata">${escapeHtml(label)} · 수정일 ${escapeHtml(date)}</p>
     ${test ? '<p class="test">검증용 QR 주소</p>' : ''}</header>${body}</body></html>`
-  return { ...address, template, footer }
+  const attachmentTemplate = (sheets: string) => `<!doctype html><html lang="ko"><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
+    <style>@font-face{font-family:Pretendard;src:url(data:font/woff2;base64,${font}) format('woff2');font-weight:45 920}${printCss}
+    .attachment-sheet { height: 259mm; break-after: page; }
+    .attachment-sheet:last-child { break-after: auto; }
+    .attachment-sheet header { margin-bottom: 4mm; padding-bottom: 3mm; }
+    .attachment-sheet h2 { margin: 0 0 2mm; overflow-wrap: anywhere; }
+    </style><body>${sheets}</body></html>`
+  const attachmentBrand = `<div class="brand">${logo ? `<img class="logo" src="data:image/png;base64,${logo}" alt="">` : ''} 구조위키 · 구조정보 공유 플랫폼</div>`
+  return { ...address, template, footer, attachmentTemplate, attachmentBrand }
 }
 
 interface PrintReference { title: string; url: string }

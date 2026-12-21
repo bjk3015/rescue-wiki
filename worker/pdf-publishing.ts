@@ -37,7 +37,7 @@ const linkedInputs = `SELECT cover_asset_id AS id FROM equipment_revisions WHERE
   UNION SELECT v.asset_id FROM public_reference_versions v JOIN revision_pdf_references n ON n.version_id=v.id WHERE n.revision_id=?1`
 const assetColumns = 'a.id, a.object_key AS key, a.size_bytes AS size, a.sha256 AS hash, a.media_type AS mime, a.access_state AS state, a.kind'
 const maxImageBytes = 12 * 1024 ** 2
-const layoutVersion = 3
+const layoutVersion = 4
 const maxMergeInput = 24 * 1024 ** 2
 const conflict = () => problem(409, '수정본, 현재 공개본 또는 참고자료가 변경되었습니다. 최신 저장본을 다시 검토하세요.')
 
@@ -158,7 +158,7 @@ function printContents(item: NonNullable<Awaited<ReturnType<typeof equipmentDeta
       if (notes.size !== inspection.anchors.size || [...inspection.anchors].some((anchor) => !notes.has(anchor)))
         throw new Error('본문 각주 앵커와 참고자료 연결을 확인하세요.')
       const body = `${metadata(entry)}${printDocument(document, linked, notes)}`
-      continuous.push(`<h3>${escapeHtml(entry.title)}</h3>${body}`)
+      continuous.push(`<section class="print-item"><h3>${escapeHtml(entry.title)}</h3>${body}</section>`)
 
     }
   }

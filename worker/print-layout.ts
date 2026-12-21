@@ -9,18 +9,22 @@ export const printCss = `
   @page { size: A4 portrait; }
   * { box-sizing: border-box; }
   html { font: 11pt/1.55 Pretendard, sans-serif; color: #152624; overflow-wrap: anywhere; }
-  body { margin: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  body { margin: 0; width: 180mm; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   header { border-bottom: 2px solid #008275; padding: 0 0 5mm; margin-bottom: 7mm; break-inside: avoid; }
   .brand { display: flex; align-items: center; gap: 3mm; color: #006e64; font-size: 10pt; }
   .logo { width: 11mm; height: 11mm; object-fit: contain; border-radius: 50%; }
   h1 { font-size: 22pt; margin: 4mm 0 1mm; } h2 { font-size: 16pt; color: #006e64; }
   h3 { font-size: 13pt; } h2, h3, h4, h5, h6 { break-after: avoid; }
-  p, li { orphans: 3; widows: 3; } p { margin: 0 0 2.5mm; white-space: pre-wrap; }
+  p, li { orphans: 2; widows: 2; } p { margin: 0 0 2.5mm; white-space: pre-wrap; }
+  .print-item { break-inside: auto; }
+  .print-item.keep-together, li.keep-together { break-inside: avoid; }
+  .print-item > h3:first-child { break-after: avoid; }
   a { color: #006e64; text-decoration: underline; } small { color: #3b5450; }
   figure { margin: 4mm 0; break-inside: avoid; } figure img { display: block; max-width: 100%; max-height: 170mm; object-fit: contain; }
   .cover img { max-height: 95mm; } figcaption { color: #3b5450; font-size: 9pt; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; break-inside: auto; margin: 3mm 0; }
   thead { display: table-header-group; } tr { break-inside: avoid; }
+  tr.print-splittable { break-inside: auto; }
   th, td { border: 1px solid #aebeba; padding: 2mm; vertical-align: top; }
   th { background: #edf5f3; text-align: left; } td p:last-child, th p:last-child { margin-bottom: 0; }
   pre { white-space: pre-wrap; } blockquote { margin-inline: 0; padding-left: 4mm; border-left: 2px solid #008275; }

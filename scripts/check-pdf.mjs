@@ -195,7 +195,7 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   }
   assert.equal((await change(base + '/pdf', 200, expected)).id, review.id)
   const versionSql = env.DB.prepare('UPDATE pdf_generation_jobs SET layout_version=? WHERE id=?')
-  assert.equal(await env.DB.prepare('SELECT layout_version FROM pdf_generation_jobs WHERE id=?').bind(review.id).first('layout_version'),3)
+  assert.equal(await env.DB.prepare('SELECT layout_version FROM pdf_generation_jobs WHERE id=?').bind(review.id).first('layout_version'),4)
   await versionSql.bind(1,review.id).run()
   try {
     assert.equal((await get(base + '/pdf')).state,'stale')

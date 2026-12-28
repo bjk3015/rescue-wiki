@@ -17,6 +17,7 @@ import { EquipmentPhoto } from '../public/EquipmentResults'
 import { adminFetch, assetUrl, editUrl, equipmentApi, mutate, useAdminData } from './admin-client'
 import { EquipmentEditor } from './EquipmentEditor'
 import { MaterialsPage } from './MaterialsPage'
+import { derivePasswordProof, makePasswordSalt, passwordIterations } from './password-proof'
 import './admin.css'
 
 const menus = [
@@ -55,9 +56,16 @@ function PasswordPage({shared}:{shared:boolean}) {
   async function submit(event:React.FormEvent) {
     event.preventDefault()
     if(password!==confirm){setMessage('새 비밀번호 확인이 일치하지 않습니다.');return}
+    if(password.trim().length<14||password.length>128){setMessage('새 비밀번호는 14~128자로 입력하세요.');return}
+    if(shared&&password===currentPassword){setMessage('기존 비밀번호와 다른 값을 입력하세요.');return}
     setBusy(true);setMessage('')
     try {
-      const result=await mutate<{changed:boolean;loginRequired:boolean}>('/password','POST',{currentPassword,password})
+      const settings=await adminFetch<{salt:string|null;iterations:number}>('/password')
+      if(shared&&!settings.salt)throw new Error('기존 비밀번호 설정을 확인할 수 없습니다.')
+      const currentProof=shared ? await derivePasswordProof(currentPassword,settings.salt!,settings.iterations) : ''
+      const newSalt=makePasswordSalt()
+      const newProof=await derivePasswordProof(password,newSalt,passwordIterations)
+      const result=await mutate<{changed:boolean;loginRequired:boolean}>('/password','POST',{currentProof,newProof,newSalt})
       setCurrentPassword('');setPassword('');setConfirm('')
       if(result.loginRequired)window.location.assign('/staff-login')
       else setMessage('공용 비밀번호를 변경했습니다. 기존 공용 로그인 세션은 모두 종료됐습니다.')

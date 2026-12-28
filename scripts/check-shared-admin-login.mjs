@@ -1,4 +1,4 @@
-/* global document, innerWidth */
+/* global document, innerWidth, location */
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import process from 'node:process'
@@ -7,6 +7,7 @@ import { URL } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { startAdminHarness } from './fixtures/admin-harness.mjs'
 import { seedPublicEquipment } from './fixtures/public-equipment.mjs'
+import {derivePasswordProof,makePasswordSalt,passwordIterations} from '../src/admin/password-proof.ts'
 
 test('관서 공용 비밀번호, 세션, 제한, Access 복구 및 화면', {timeout:100_000}, async t => {
   const {harness,env,token,url,close}=await startAdminHarness()
@@ -18,6 +19,7 @@ test('관서 공용 비밀번호, 세션, 제한, Access 복구 및 화면', {ti
   const nextPassword=randomBytes(30).toString('base64url')
   const resetPassword=randomBytes(30).toString('base64url')
   const wrongPassword=randomBytes(30).toString('base64url')
+  const proof=(value,salt)=>derivePasswordProof(value,salt,passwordIterations)
   const api=async (path,{method='GET',body,cookie,jwtToken,ip='203.0.113.10',csrf=true}={})=>harness.fetch(path,{
     method,redirect:'manual',headers:{...(cookie?{Cookie:cookie}:{}),...(jwtToken?{'Cf-Access-Jwt-Assertion':jwtToken}:{}),
       ...(method==='POST'?{'Content-Type':'application/json',...(csrf?{Origin:origin,'X-Rescue-CSRF':'1'}:{})}:{}),
@@ -27,25 +29,30 @@ test('관서 공용 비밀번호, 세션, 제한, Access 복구 및 화면', {ti
   assert.equal((await api('/api/admin/session')).status,401)
   assert.equal((await api('/admin')).status,303)
   assert.deepEqual(await (await api('/api/staff-auth/stations')).json(),[])
-  assert.equal((await api('/api/staff-auth/login',{method:'POST',body:{stationId:'station-jungbu',password},csrf:false})).status,403)
+  const initialSalt=makePasswordSalt()
+  const initialProof=await proof(password,initialSalt)
+  assert.equal((await api('/api/staff-auth/login',{method:'POST',body:{stationId:'station-jungbu',proof:initialProof},csrf:false})).status,403)
 
-  const setup=await api('/api/admin/password',{method:'POST',jwtToken:jwt,body:{currentPassword:'',password}})
+  const setup=await api('/api/admin/password',{method:'POST',jwtToken:jwt,body:{currentProof:'',newProof:initialProof,newSalt:initialSalt}})
   assert.equal(setup.status,200,await setup.clone().text())
   const configured=await (await api('/api/staff-auth/stations')).json()
   assert.deepEqual(configured.map(item=>item.id),['station-jungbu'])
   const credential=await env.DB.prepare('SELECT password_hash,password_salt,iterations FROM admin_station_credentials WHERE station_id=?')
     .bind('station-jungbu').first()
   assert.ok(credential.password_hash!==password && credential.password_salt!==password && credential.iterations>=600000)
+  assert.notEqual(credential.password_hash,initialProof)
+  assert.deepEqual(await (await api('/api/admin/password',{jwtToken:jwt})).json(),{salt:initialSalt,iterations:passwordIterations})
+  const wrongProof=await proof(wrongPassword,initialSalt)
 
   for(let attempt=0;attempt<5;attempt++)
-    assert.equal((await api('/api/staff-auth/login',{method:'POST',body:{stationId:'station-jungbu',password:wrongPassword}})).status,401)
-  assert.equal((await api('/api/staff-auth/login',{method:'POST',body:{stationId:'station-jungbu',password}})).status,429)
+    assert.equal((await api('/api/staff-auth/login',{method:'POST',body:{stationId:'station-jungbu',proof:wrongProof}})).status,401)
+  assert.equal((await api('/api/staff-auth/login',{method:'POST',body:{stationId:'station-jungbu',proof:initialProof}})).status,429)
   const concurrent=await Promise.all(Array.from({length:8},()=>api('/api/staff-auth/login',{
-    method:'POST',body:{stationId:'station-jungbu',password:wrongPassword},ip:'203.0.113.14'})))
+    method:'POST',body:{stationId:'station-jungbu',proof:wrongProof},ip:'203.0.113.14'})))
   assert.equal(concurrent.filter(item=>item.status===401).length,5)
   assert.equal(concurrent.filter(item=>item.status===429).length,3)
 
-  const logged=await api('/api/staff-auth/login',{method:'POST',body:{stationId:'station-jungbu',password},ip:'203.0.113.11'})
+  const logged=await api('/api/staff-auth/login',{method:'POST',body:{stationId:'station-jungbu',proof:initialProof},ip:'203.0.113.11'})
   assert.equal(logged.status,200,await logged.clone().text())
   const setCookie=logged.headers.get('Set-Cookie')
   assert.match(setCookie,/^__Host-rescue-admin=[A-Za-z0-9_-]{43}; Path=\/; Secure; HttpOnly; SameSite=Strict/)
@@ -59,23 +66,27 @@ test('관서 공용 비밀번호, 세션, 제한, Access 복구 및 화면', {ti
   assert.equal((await api('/api/admin/files')).status,401)
   assert.equal((await api('/api/admin/equipment/test/files/draft-cover')).status,401)
   assert.equal((await api('/api/admin/equipment/test/files/draft-cover',{cookie})).status,200)
-  assert.equal((await api('/api/admin/password',{method:'POST',cookie,body:{currentPassword:password,password:nextPassword},csrf:false})).status,403)
+  const nextSalt=makePasswordSalt()
+  const nextProof=await proof(nextPassword,nextSalt)
+  assert.equal((await api('/api/admin/password',{method:'POST',cookie,body:{currentProof:initialProof,newProof:nextProof,newSalt:nextSalt},csrf:false})).status,403)
 
   const recovered=await api('/admin/access',{jwtToken:jwt})
   assert.equal(recovered.status,303)
   const accessCookie=recovered.headers.get('Set-Cookie').split(';')[0]
   assert.equal((await (await api('/api/admin/session',{cookie:accessCookie})).json()).authMethod,'access-session')
 
-  const changed=await api('/api/admin/password',{method:'POST',cookie,body:{currentPassword:password,password:nextPassword}})
+  const changed=await api('/api/admin/password',{method:'POST',cookie,body:{currentProof:initialProof,newProof:nextProof,newSalt:nextSalt}})
   assert.equal(changed.status,200,await changed.clone().text())
   assert.match(changed.headers.get('Set-Cookie'),/Max-Age=0/)
   assert.equal((await api('/api/admin/session',{cookie})).status,401)
   assert.equal((await api('/api/admin/session',{cookie:accessCookie})).status,200)
-  assert.equal((await api('/api/staff-auth/login',{method:'POST',body:{stationId:'station-jungbu',password},ip:'203.0.113.12'})).status,401)
-  const again=await api('/api/staff-auth/login',{method:'POST',body:{stationId:'station-jungbu',password:nextPassword},ip:'203.0.113.13'})
+  assert.equal((await api('/api/staff-auth/login',{method:'POST',body:{stationId:'station-jungbu',proof:initialProof},ip:'203.0.113.12'})).status,401)
+  const again=await api('/api/staff-auth/login',{method:'POST',body:{stationId:'station-jungbu',proof:nextProof},ip:'203.0.113.13'})
   assert.equal(again.status,200)
   const againCookie=again.headers.get('Set-Cookie').split(';')[0]
-  const reset=await api('/api/admin/password',{method:'POST',cookie:accessCookie,body:{currentPassword:'',password:resetPassword}})
+  const resetSalt=makePasswordSalt()
+  const reset=await api('/api/admin/password',{method:'POST',cookie:accessCookie,
+    body:{currentProof:'',newProof:await proof(resetPassword,resetSalt),newSalt:resetSalt}})
   assert.equal(reset.status,200)
   assert.equal((await api('/api/admin/session',{cookie:againCookie})).status,401)
   assert.equal((await api('/api/admin/session',{cookie:accessCookie})).status,200)
@@ -98,4 +109,20 @@ test('관서 공용 비밀번호, 세션, 제한, Access 복구 및 화면', {ti
       assert.equal(await page.$eval('.staff-login input',element=>element.getBoundingClientRect().height>=44),true)
     } finally {await page.close()}
   }
+  const loginPage=await browser.newPage()
+  try {
+    let sentProof=false
+    loginPage.on('request',request=>{
+      if(!request.url().endsWith('/api/staff-auth/login'))return
+      const body=request.postData()??''
+      assert.equal(body.includes(resetPassword),false,'원문 비밀번호가 Worker에 전송되면 안 된다')
+      sentProof=Boolean(JSON.parse(body).proof)
+    })
+    await loginPage.goto(origin+'/staff-login')
+    await loginPage.waitForSelector('.staff-login input[type=password]')
+    await loginPage.type('.staff-login input[type=password]',resetPassword)
+    await loginPage.click('.staff-login button')
+    await loginPage.waitForFunction(()=>location.pathname==='/admin' && document.body.textContent?.includes('대시보드'),{timeout:15000})
+    assert.equal(sentProof,true)
+  } finally {await loginPage.close()}
 })

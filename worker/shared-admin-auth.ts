@@ -8,6 +8,8 @@ const sessionSeconds = 8 * 60 * 60
 const attemptsSeconds = 15 * 60
 const iterations = 600_000
 const encoder = new TextEncoder()
+const proofPattern = /^[A-Za-z0-9_-]{43}$/
+const saltPattern = /^[A-Za-z0-9_-]{22}$/
 
 interface Credential { station_id:string; password_salt:string; password_hash:string; iterations:number; version:number }
 interface StoredSession { session_hash:string; station_id:string; kind:'shared'|'access'; email:string|null;
@@ -31,13 +33,14 @@ function response(data:unknown,status=200,cookieValue?:string) {
   return result
 }
 
-async function derive(password:string,salt:string,rounds:number) {
-  const key=await crypto.subtle.importKey('raw',encoder.encode(password),'PBKDF2',false,['deriveBits'])
-  return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:decode(salt),iterations:rounds},key,256))
+async function passwordMac(proof:string,salt:string,pepper:string) {
+  const key=await crypto.subtle.importKey('raw',encoder.encode(pepper),{name:'HMAC',hash:'SHA-256'},false,['sign'])
+  const data=encoder.encode(`rescue-admin-password-v1\0${station}\0${salt}\0${proof}`)
+  return new Uint8Array(await crypto.subtle.sign('HMAC',key,data))
 }
 
-async function matches(password:string,record:Credential) {
-  const actual=await derive(password,record.password_salt,record.iterations)
+async function matches(proof:string,record:Credential,pepper:string) {
+  const actual=await passwordMac(proof,record.password_salt,pepper)
   const expected=decode(record.password_hash)
   if(actual.length!==expected.length) return false
   let difference=0
@@ -47,6 +50,11 @@ async function matches(password:string,record:Credential) {
 
 async function credential(db:D1DatabaseSession) {
   return db.prepare('SELECT * FROM admin_station_credentials WHERE station_id=?').bind(station).first<Credential>()
+}
+
+export async function passwordSettings(db:D1DatabaseSession) {
+  const record=await credential(db)
+  return response(record ? {salt:record.password_salt,iterations:record.iterations} : {salt:null,iterations})
 }
 
 async function createSession(db:D1DatabaseSession,kind:'shared'|'access',version:number|null,access?:AdminIdentity) {
@@ -87,10 +95,11 @@ async function failedAttempt(db:D1DatabaseSession,clientHash:string,now:number) 
     .bind(station,clientHash,now,now-attemptsSeconds,now-attemptsSeconds,blocked,now-attemptsSeconds).run()
 }
 
-export async function staffAuth(request:Request,url:URL,db:D1Database,origin:string|undefined) {
+export async function staffAuth(request:Request,url:URL,db:D1Database,origin:string|undefined,pepper:string|undefined) {
   if(!origin || url.origin!==origin) return response({error:'허용되지 않은 주소입니다.'},403)
+  if(!pepper || pepper.length<32) return response({error:'관리자 로그인 설정을 확인할 수 없습니다.'},503)
   if(url.pathname==='/api/staff-auth/stations' && request.method==='GET') {
-    const rows=await db.prepare(`SELECT o.id,o.name FROM measurement_org_units o JOIN admin_station_credentials c ON c.station_id=o.id
+    const rows=await db.prepare(`SELECT o.id,o.name,c.password_salt AS salt,c.iterations FROM measurement_org_units o JOIN admin_station_credentials c ON c.station_id=o.id
       WHERE o.id=? AND o.active=1`).bind(station).all()
     return response(rows.results)
   }
@@ -98,7 +107,7 @@ export async function staffAuth(request:Request,url:URL,db:D1Database,origin:str
   if(request.headers.get('Origin')!==origin || request.headers.get('X-Rescue-CSRF')!=='1')
     return response({error:'허용되지 않은 요청입니다.'},403)
   const input=await readJson(request,1024)
-  if(!input || input.stationId!==station || typeof input.password!=='string' || !input.password || input.password.length>256)
+  if(!input || input.stationId!==station || typeof input.proof!=='string' || !proofPattern.test(input.proof))
     return response({error:'관서와 비밀번호를 확인하세요.'},400)
   const session=db.withSession('first-primary')
   const record=await credential(session)
@@ -119,17 +128,19 @@ export async function staffAuth(request:Request,url:URL,db:D1Database,origin:str
       now-attemptsSeconds,now).first<{failures:number;blocked_until:number}>()
   if(!attempts || attempts.failures>5 || attempts.blocked_until>now)
     return response({error:'로그인 시도가 너무 많습니다. 15분 뒤 다시 시도하세요.'},429)
-  if(!await matches(input.password,record)) return response({error:'관서 또는 비밀번호가 일치하지 않습니다.'},401)
+  if(!await matches(input.proof,record,pepper)) return response({error:'관서 또는 비밀번호가 일치하지 않습니다.'},401)
   await session.prepare('DELETE FROM admin_login_attempts WHERE station_id=? AND client_hash=?').bind(station,clientHash).run()
   const {token,expires}=await createSession(session,'shared',record.version)
   return response({location:'/admin',expiresAt:expires},200,sessionCookie(token))
 }
 
-export async function changeStationPassword(request:Request,db:D1DatabaseSession,identity:AdminIdentity) {
+export async function changeStationPassword(request:Request,db:D1DatabaseSession,identity:AdminIdentity,pepper:string|undefined) {
+  if(!pepper || pepper.length<32) return response({error:'관리자 로그인 설정을 확인할 수 없습니다.'},503)
   const input=await readJson(request,2048)
-  if(!input || typeof input.password!=='string' || input.password.trim().length<14 || input.password.length>128
-    || typeof input.currentPassword!=='string' || input.currentPassword.length>256)
-    return response({error:'새 비밀번호는 14~128자로 입력하세요.'},400)
+  if(!input || typeof input.newProof!=='string' || !proofPattern.test(input.newProof)
+    || typeof input.newSalt!=='string' || !saltPattern.test(input.newSalt)
+    || typeof input.currentProof!=='string' || input.currentProof && !proofPattern.test(input.currentProof))
+    return response({error:'비밀번호 설정 요청을 확인하세요.'},400)
   const record=await credential(db)
   if(identity.authMethod==='shared') {
     const attemptKey=identity.sessionHash!
@@ -138,14 +149,15 @@ export async function changeStationPassword(request:Request,db:D1DatabaseSession
       WHERE station_id=? AND client_hash=?`).bind(station,attemptKey).first<{window_start:number;failures:number;blocked_until:number}>()
     if(attempts && (attempts.blocked_until>now || attempts.window_start>now-attemptsSeconds && attempts.failures>=5))
       return response({error:'비밀번호 변경 시도가 너무 많습니다. 15분 뒤 다시 시도하세요.'},429)
-    if(!record || !await matches(input.currentPassword,record)) {
+    if(!record || !await matches(input.currentProof,record,pepper)) {
       await failedAttempt(db,attemptKey,now)
       return response({error:'현재 비밀번호가 일치하지 않습니다.'},403)
     }
   }
-  if(record && await matches(input.password,record)) return response({error:'기존 비밀번호와 다른 값을 입력하세요.'},400)
-  const salt=random(16)
-  const hash=encode(await derive(input.password,salt,iterations))
+  if(record && await matches(input.newProof,record,pepper) && input.newSalt===record.password_salt)
+    return response({error:'기존 비밀번호와 다른 값을 입력하세요.'},400)
+  const salt=input.newSalt
+  const hash=encode(await passwordMac(input.newProof,salt,pepper))
   if(record) {
     const changed=await db.prepare(`UPDATE admin_station_credentials SET password_salt=?,password_hash=?,iterations=?,
       version=version+1,changed_by=?,changed_at=CURRENT_TIMESTAMP WHERE station_id=? AND version=?`)

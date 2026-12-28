@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { derivePasswordProof } from './password-proof'
 import './admin.css'
 
-interface Station { id:string; name:string }
+interface Station { id:string; name:string; salt:string; iterations:number }
 
 export function StaffLogin() {
   const [stations,setStations]=useState<Station[]>([])
@@ -19,8 +20,11 @@ export function StaffLogin() {
   async function submit(event:FormEvent) {
     event.preventDefault();setBusy(true);setMessage('')
     try {
+      const station=stations.find(item=>item.id===stationId)
+      if(!station)throw new Error('관서 로그인 설정을 확인하세요.')
+      const proof=await derivePasswordProof(password,station.salt,station.iterations)
       const response=await fetch('/api/staff-auth/login',{method:'POST',cache:'no-store',credentials:'same-origin',
-        headers:{'Content-Type':'application/json','X-Rescue-CSRF':'1'},body:JSON.stringify({stationId,password})})
+        headers:{'Content-Type':'application/json','X-Rescue-CSRF':'1'},body:JSON.stringify({stationId,proof})})
       const result=await response.json() as {location?:string;error?:string}
       if(!response.ok)throw new Error(result.error??'로그인에 실패했습니다.')
       setPassword('')

@@ -17,7 +17,7 @@ export function createWorker(admin = adminHandler(), verify: ChallengeVerifier =
     },
     async fetch(request, env) {
       const url = new URL(request.url)
-      if (url.pathname.startsWith('/api/staff-auth/')) return staffAuth(request,url,env.DB,env.ADMIN_ORIGIN)
+      if (url.pathname.startsWith('/api/staff-auth/')) return staffAuth(request,url,env.DB,env.ADMIN_ORIGIN,env.VIEW_RATE_SECRET)
       if (adminPath(url.pathname)) return admin(request, url, env)
       if (/^\/api\/insights(?:\/|$)/.test(url.pathname)) {
         try { return await publicInsights(request,url,env,verify) }

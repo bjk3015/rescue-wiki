@@ -17,7 +17,7 @@ import { json, type PublicEnv } from './public-equipment'
 import { adminCalibration } from './measurement-calibration'
 import { adminMeasurementDevices } from './measurement-devices'
 import { adminMeasurements } from './measurements'
-import { accessRecovery, changeStationPassword, logoutAdmin, sharedIdentity } from './shared-admin-auth'
+import { accessRecovery, changeStationPassword, logoutAdmin, passwordSettings, sharedIdentity } from './shared-admin-auth'
 
 export interface Env extends PublicEnv, AccessConfig, OperationsEnv, UsageEnv {
   ASSETS: Fetcher
@@ -65,6 +65,7 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
   if (method === 'GET') {
     if (path === '/api/admin/session') return json({sub:identity.sub,email:identity.email,expiresAt:identity.expiresAt,
       authMethod:identity.authMethod,stationId:identity.stationId})
+    if (path === '/api/admin/password') return passwordSettings(db)
     if (path === '/api/admin/files') return listAssets(db, url.searchParams)
     if (path === '/api/admin/dashboard') return dashboard(db)
     if (path === '/api/admin/categories') return categories(db)
@@ -73,7 +74,7 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
   }
   if (method === 'POST' && path === '/api/admin/logout') return logoutAdmin(db,identity)
   if (method === 'POST' && path === '/api/admin/password') return identity.authMethod
-    ? changeStationPassword(request,db,identity) : problem(403,'비밀번호 변경 권한을 확인하세요.')
+    ? changeStationPassword(request,db,identity,env.VIEW_RATE_SECRET) : problem(403,'비밀번호 변경 권한을 확인하세요.')
   if (method === 'POST' && path === '/api/admin/equipment') {
     const input = await readBasic(request, db)
     return input ? createEquipment(db, input.basic, identity.sub) : problem(400, '입력값을 확인하세요.')

@@ -42,7 +42,9 @@ export default {
       ? async (value) => value === 'isolated-challenge'
       : undefined)
     return worker.fetch!(new Request(request, { headers }), {
-      ...bindings, ...(bindings.TEST_OPERATIONS ? { TURNSTILE_SITE_KEY: 'isolated-test-key', CORRECTION_RATE_SECRET: bindings.TEST_OPERATIONS, VIEW_RATE_SECRET: bindings.TEST_OPERATIONS } : {}), DEPLOYMENT_MODE: bindings.TEST_PRODUCTION_MODE ? 'production' : 'local', ADMIN_ORIGIN: url.origin,
+      ...bindings, VIEW_RATE_SECRET: bindings.TEST_OPERATIONS ?? 'isolated-admin-password-pepper-only-32-bytes',
+      ...(bindings.TEST_OPERATIONS ? { TURNSTILE_SITE_KEY: 'isolated-test-key', CORRECTION_RATE_SECRET: bindings.TEST_OPERATIONS } : {}),
+      DEPLOYMENT_MODE: bindings.TEST_PRODUCTION_MODE ? 'production' : 'local', ADMIN_ORIGIN: url.origin,
       ACCESS_TEAM_DOMAIN: 'test-only.cloudflareaccess.com',
       ACCESS_AUD: 'rescue-wiki-local-tests', ADMIN_EMAILS: 'admin@example.test',
     }, context)

@@ -15,9 +15,26 @@ export const printReadiness = `(async () => {
           document.body.append(ruler);
           const pageHeight = ruler.getBoundingClientRect().height;
           ruler.remove();
-          for (const item of document.querySelectorAll('.print-item, li, tr')) {
+          const first = document.querySelector('.equipment-first-page');
+          if (first) {
+            // The cover is the flexible part of page one; retain readable specifications.
+            const available = pageHeight - (first.getBoundingClientRect().top - document.body.getBoundingClientRect().top) - 8;
+            const cover = first.querySelector('.cover');
+            if (cover && first.getBoundingClientRect().height > available) {
+              const height = cover.getBoundingClientRect().height;
+              cover.style.height = Math.max(pageHeight * .11, height - (first.getBoundingClientRect().height - available) - 4) + 'px';
+            }
+            if (first.getBoundingClientRect().height > available) {
+              const scale = Math.max(.78, (available - 4) / first.getBoundingClientRect().height);
+              first.style.zoom = String(scale);
+            }
+            if (first.getBoundingClientRect().height > available + 1)
+              throw new Error('장비 기본정보와 제원이 A4 첫 쪽에 들어가지 않습니다. 제원 내용을 확인하세요.');
+          }
+          for (const item of document.querySelectorAll('.pdf-section, .print-item, li, tr')) {
             const height = item.getBoundingClientRect().height;
             if (item.matches('tr') && height > pageHeight * .75) item.classList.add('print-splittable');
+            else if (item.matches('.pdf-section') && height > 0 && height <= pageHeight * .96) item.classList.add('keep-together');
             else if (!item.matches('tr') && height > 0 && height <= pageHeight * .75) item.classList.add('keep-together');
           }
           return document.fonts.check('400 11pt Pretendard') && [...document.fonts].some(font => font.status === 'loaded');

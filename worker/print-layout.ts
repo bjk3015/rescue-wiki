@@ -17,11 +17,20 @@ export const printCss = `
   h3 { font-size: 13pt; } h2, h3, h4, h5, h6 { break-after: avoid; }
   p, li { orphans: 2; widows: 2; } p { margin: 0 0 2.5mm; white-space: pre-wrap; }
   .print-item { break-inside: auto; }
-  .print-item.keep-together, li.keep-together { break-inside: avoid; }
+  .print-item.keep-together, .pdf-section.keep-together, li.keep-together { break-inside: avoid; }
   .print-item > h3:first-child { break-after: avoid; }
+  .equipment-first-page { display: flow-root; break-inside: avoid; break-after: page; }
+  .equipment-first-page > h2:first-child { margin-top: 0; }
+  .equipment-first-page table { font-size: 9.5pt; line-height: 1.35; }
+  .equipment-first-page th, .equipment-first-page td { padding: 1.2mm 2mm; }
+  .pdf-section:not(.pdf-following-section) { break-before: page; }
+  .pdf-section > h2:first-child { margin-top: 0; }
   a { color: #006e64; text-decoration: underline; } small { color: #3b5450; }
   figure { margin: 4mm 0; break-inside: avoid; } figure img { display: block; max-width: 100%; max-height: 170mm; object-fit: contain; }
-  .cover img { max-height: 95mm; } figcaption { color: #3b5450; font-size: 9pt; }
+  .cover { height: 54mm; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .cover img { width: 100%; height: calc(100% - 5mm); max-height: 49mm; object-fit: contain; object-position: center center; }
+  .cover figcaption { text-align: center; }
+  figcaption { color: #3b5450; font-size: 9pt; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; break-inside: auto; margin: 3mm 0; }
   thead { display: table-header-group; } tr { break-inside: avoid; }
   tr.print-splittable { break-inside: auto; }

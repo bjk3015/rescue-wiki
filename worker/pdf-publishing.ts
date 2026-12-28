@@ -37,7 +37,7 @@ const linkedInputs = `SELECT cover_asset_id AS id FROM equipment_revisions WHERE
   UNION SELECT v.asset_id FROM public_reference_versions v JOIN revision_pdf_references n ON n.version_id=v.id WHERE n.revision_id=?1`
 const assetColumns = 'a.id, a.object_key AS key, a.size_bytes AS size, a.sha256 AS hash, a.media_type AS mime, a.access_state AS state, a.kind'
 const maxImageBytes = 12 * 1024 ** 2
-const layoutVersion = 4
+const layoutVersion = 5
 const maxMergeInput = 24 * 1024 ** 2
 const conflict = () => problem(409, '수정본, 현재 공개본 또는 참고자료가 변경되었습니다. 최신 저장본을 다시 검토하세요.')
 
@@ -120,11 +120,11 @@ function printContents(item: NonNullable<Awaited<ReturnType<typeof equipmentDeta
   const {documents,references,specs,videos} = inputs
   const {images,layout} = prepared
   const cover = item.coverId && images.get(item.coverId)
-  const basic = `<h2>장비 기본정보</h2>${cover ? printImage(cover, '대표사진', true) : ''}
+  const basic = `<section class="equipment-first-page"><h2>장비 기본정보</h2>${cover ? printImage(cover, '대표사진', true) : ''}
     <p>분류 ${escapeHtml(item.categoryLabel)} · ${escapeHtml(item.categoryCode)}</p>
     ${item.serviceLife === null ? '' : `<p>내용연수 ${item.serviceLife}년</p>`}
     <h2>장비 제원</h2>${specs.length ? `<table><thead><tr><th>항목</th><th>제원</th></tr></thead><tbody>
-    ${specs.map((row) => `<tr><th>${escapeHtml(row.label)}</th><td>${escapeHtml(row.value)}</td></tr>`).join('')}</tbody></table>` : '<p>등록된 제원이 없습니다.</p>'}`
+    ${specs.map((row) => `<tr><th>${escapeHtml(row.label)}</th><td>${escapeHtml(row.value)}</td></tr>`).join('')}</tbody></table>` : '<p>등록된 제원이 없습니다.</p>'}</section>`
   const originals: { file: FileInput; title: string; section: string }[] = []
   const continuous = [basic]
   for (const section of [...sectionOrder.slice(0, 3), 'videos', 'related']) {
@@ -133,10 +133,10 @@ function printContents(item: NonNullable<Awaited<ReturnType<typeof equipmentDeta
         const url = youtubeUrl(video.url)
         return url ? [`<div class="source">${linkedSource({ title: video.title, url })}${metadata(video)}</div>`] : []
       }).join('')
-      if (body) continuous.push(`<h2>시연영상 정보</h2>${body}`)
+      if (body) continuous.push(`<section class="pdf-following-section"><h2>시연영상 정보</h2>${body}</section>`)
     }
     const rows = documents.filter((entry) => entry.section === section)
-    if (rows.some((entry) => !entry.uploadId)) continuous.push(`<h2>${contentLabels[section as keyof typeof contentLabels]}</h2>`)
+    const printed: string[] = []
     for (const entry of rows) {
       if (entry.uploadId) {
         const original = prepared.assetMap.get(entry.uploadId)
@@ -157,9 +157,11 @@ function printContents(item: NonNullable<Awaited<ReturnType<typeof equipmentDeta
       if (notes.size !== inspection.anchors.size || [...inspection.anchors].some((anchor) => !notes.has(anchor)))
         throw new Error('본문 각주 앵커와 참고자료 연결을 확인하세요.')
       const body = `${metadata(entry)}${printDocument(document, linked, notes)}`
-      continuous.push(`<section class="print-item"><h3>${escapeHtml(entry.title)}</h3>${body}</section>`)
+      printed.push(`<section class="print-item"><h3>${escapeHtml(entry.title)}</h3>${body}</section>`)
 
     }
+    if (printed.length) continuous.push(`<section class="pdf-section${section === 'related' ? ' pdf-following-section' : ''}">
+      <h2>${contentLabels[section as keyof typeof contentLabels]}</h2>${printed.join('')}</section>`)
   }
   const unique = [...new Map(references.map((note) => [note.id, note])).values()]
   const credits = documents.filter((entry) => entry.source).map((entry) => `<li>${escapeHtml(entry.title)} · ${escapeHtml(entry.source)}</li>`)

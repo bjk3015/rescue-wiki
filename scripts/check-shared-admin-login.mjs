@@ -119,8 +119,10 @@ test('관서 공용 비밀번호, 세션, 제한, Access 복구 및 화면', {ti
       sentProof=Boolean(JSON.parse(body).proof)
     })
     await loginPage.goto(origin+'/staff-login')
+    await loginPage.waitForSelector('.staff-login select:not(:disabled)')
     await loginPage.waitForSelector('.staff-login input[type=password]')
     await loginPage.type('.staff-login input[type=password]',resetPassword)
+    await loginPage.waitForSelector('.staff-login button:not(:disabled)')
     const loginResponse=loginPage.waitForResponse(response=>response.url().endsWith('/api/staff-auth/login'),{timeout:30000})
     await loginPage.click('.staff-login button')
     const response=await loginResponse

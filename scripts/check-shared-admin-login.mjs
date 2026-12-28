@@ -1,4 +1,4 @@
-/* global document, innerWidth, location */
+/* global document, fetch, innerWidth, location */
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import process from 'node:process'

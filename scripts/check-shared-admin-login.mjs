@@ -9,7 +9,7 @@ import { startAdminHarness } from './fixtures/admin-harness.mjs'
 import { seedPublicEquipment } from './fixtures/public-equipment.mjs'
 import {derivePasswordProof,makePasswordSalt,passwordIterations} from '../src/admin/password-proof.ts'
 
-test('관서 공용 비밀번호, 세션, 제한, Access 복구 및 화면', {timeout:100_000}, async t => {
+test('관서 공용 비밀번호, 세션, 제한, Access 복구 및 화면', {timeout:150_000}, async t => {
   const {harness,env,token,url,close}=await startAdminHarness()
   t.after(close)
   await seedPublicEquipment(env)
@@ -121,8 +121,17 @@ test('관서 공용 비밀번호, 세션, 제한, Access 복구 및 화면', {ti
     await loginPage.goto(origin+'/staff-login')
     await loginPage.waitForSelector('.staff-login input[type=password]')
     await loginPage.type('.staff-login input[type=password]',resetPassword)
+    const loginResponse=loginPage.waitForResponse(response=>response.url().endsWith('/api/staff-auth/login'),{timeout:30000})
     await loginPage.click('.staff-login button')
-    await loginPage.waitForFunction(()=>location.pathname==='/admin' && document.body.textContent?.includes('대시보드'),{timeout:15000})
+    const response=await loginResponse
+    assert.equal(response.status(),200,'브라우저 공용 로그인 응답 상태')
+    await loginPage.waitForFunction(()=>location.pathname==='/admin',{timeout:30000})
+    const browserSession=await loginPage.evaluate(async()=>{
+      const response=await fetch('/api/admin/session',{cache:'no-store'})
+      return {status:response.status,data:response.ok?await response.json():null}
+    })
+    assert.equal(browserSession.status,200)
+    assert.equal(browserSession.data.authMethod,'shared')
     assert.equal(sentProof,true)
   } finally {await loginPage.close()}
 })

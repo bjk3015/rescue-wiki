@@ -147,3 +147,9 @@
 .equipment-department-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:.5rem 1rem; margin:.75rem 0; }
 .admin-form .equipment-department-options label,.admin-form .equipment-department-public { display:flex; align-items:center; gap:.55rem; min-height:40px; }
 .admin-form .equipment-department-options input,.admin-form .equipment-department-public input { width:auto; flex:none; }
+.staff-login { width: min(100%, 30rem); margin: clamp(1rem, 5vh, 4rem) auto; padding: clamp(1.25rem, 4vw, 2rem); }
+.staff-login form { display: grid; gap: 1rem; }
+.staff-login label { display: grid; gap: .5rem; font-weight: 600; }
+.staff-login input, .staff-login select { width: 100%; min-height: 44px; padding: .6rem .7rem; border: 1px solid var(--control-line);
+  border-radius: .5rem; background: var(--color-panel); color: var(--color-ink); }
+.staff-login .button { justify-self: start; min-height: 44px; }

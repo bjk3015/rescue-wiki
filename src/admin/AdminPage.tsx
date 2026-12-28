@@ -7,7 +7,7 @@ import { UsagePanel } from './UsagePanel'
 import { InsightsAdmin } from './InsightsAdmin'
 import { BackupPage, HistoryPage, OperationsMetrics, QrPage, ReportsPage, SettingsPage, StatisticsPage, TrashPage } from './OperationsPages'
 import {
-  Archive, BarChart3, ClipboardList, Files, Home, LayoutDashboard, LogOut, MessageSquareWarning, Plus, Settings,
+  Archive, BarChart3, ClipboardList, Files, Home, KeyRound, LayoutDashboard, LogOut, MessageSquareWarning, Plus, Settings,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { AdminCategory, AdminDetail, AdminEquipment } from '../../shared/admin-equipment'
@@ -34,6 +34,7 @@ const menus = [
   ['통계', '/admin/statistics', BarChart3],
   ['휴지통', '/admin/trash', Archive],
   ['환경설정', '/admin/settings', Settings],
+  ['관리자 비밀번호', '/admin/password', KeyRound],
 ] as const
 
 const newLink = <a className="button button-primary" href="/admin/equipment/new"><Plus size={18} aria-hidden="true" /> 신규 장비 등록</a>
@@ -43,6 +44,40 @@ function Notice({ error }: { error?: string }) {
     <p>{error ?? '불러오는 중…'}</p>
     {error && <button className="button button-quiet" onClick={() => window.location.reload()}>다시 불러오기</button>}
   </section>
+}
+
+function PasswordPage({shared}:{shared:boolean}) {
+  const [currentPassword,setCurrentPassword]=useState('')
+  const [password,setPassword]=useState('')
+  const [confirm,setConfirm]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [message,setMessage]=useState('')
+  async function submit(event:React.FormEvent) {
+    event.preventDefault()
+    if(password!==confirm){setMessage('새 비밀번호 확인이 일치하지 않습니다.');return}
+    setBusy(true);setMessage('')
+    try {
+      const result=await mutate<{changed:boolean;loginRequired:boolean}>('/password','POST',{currentPassword,password})
+      setCurrentPassword('');setPassword('');setConfirm('')
+      if(result.loginRequired)window.location.assign('/staff-login')
+      else setMessage('공용 비밀번호를 변경했습니다. 기존 공용 로그인 세션은 모두 종료됐습니다.')
+    } catch(error){setMessage((error as Error).message)}
+    finally {setBusy(false)}
+  }
+  return <div className="admin-stack"><header className="admin-title"><h1>관리자 비밀번호</h1></header>
+    <section className="card admin-panel"><p>중부소방서 공용 비밀번호를 설정하거나 변경합니다. 변경하면 기존 공용 로그인 세션이 모두 종료됩니다.</p>
+      <form className="admin-form" onSubmit={event=>void submit(event)}>
+        {shared&&<label>현재 비밀번호<input type="password" autoComplete="current-password" value={currentPassword}
+          onChange={event=>setCurrentPassword(event.target.value)} required /></label>}
+        <label>새 비밀번호 (14~128자)<input type="password" autoComplete="new-password" minLength={14} maxLength={128}
+          value={password} onChange={event=>setPassword(event.target.value)} required /></label>
+        <label>새 비밀번호 확인<input type="password" autoComplete="new-password" value={confirm}
+          onChange={event=>setConfirm(event.target.value)} required /></label>
+        <button className="button button-primary" disabled={busy}>{busy?'저장 중…':'비밀번호 변경'}</button>
+        {message&&<p role={message.includes('변경했습니다')?'status':'alert'}>{message}</p>}
+      </form>
+      {!shared&&<p className="muted">Access 총괄관리자는 기존 비밀번호를 몰라도 재설정할 수 있습니다.</p>}
+    </section></div>
 }
 
 function Status({ item }: { item: AdminEquipment }) {
@@ -177,7 +212,7 @@ function Preview({ id, published, review }: { id: string; published: boolean; re
 }
 
 export function AdminPage({ url }: { url: URL }) {
-  const session = useAdminData<{ email: string; expiresAt: number }>('/session')
+  const session = useAdminData<{ email: string; expiresAt: number; authMethod?:string }>('/session')
   const [expired, setExpired] = useState(false)
   const [error, setError] = useState('')
   const [renewedExpiry, setRenewedExpiry] = useState<number>()
@@ -231,6 +266,7 @@ export function AdminPage({ url }: { url: URL }) {
   else if (path === '/admin/statistics') content = <StatisticsPage />
   else if (path === '/admin/trash') content = <TrashPage />
   else if (path === '/admin/settings') content = <SettingsPage />
+  else if (path === '/admin/password') content = <PasswordPage shared={session?.data?.authMethod==='shared'} />
   else if (path === '/admin/backup') content = <BackupPage />
   else if (itemRoute) content = itemRoute[2] ? <Preview id={itemRoute[1]} published={url.searchParams.get('version') === 'published'} review={url.searchParams.get('review')} />
     : <EditEquipment id={itemRoute[1]} expired={expired} renew={renew} />
@@ -238,7 +274,7 @@ export function AdminPage({ url }: { url: URL }) {
     {active && <p className="muted">준비 중입니다.</p>}</section>
 
   if (expired && (!itemRoute || itemRoute[2])) return <section className="card admin-panel" role="alert"><h1>관리자 세션이 만료되었습니다</h1>
-    <a href="/admin">다시 로그인</a></section>
+    <a href="/staff-login">다시 로그인</a></section>
   if (!session?.data) return <Notice error={session?.error} />
   async function logout() {
     try {

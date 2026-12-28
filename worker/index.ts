@@ -4,17 +4,20 @@ import { publicReference } from './references'
 import { adminHandler, adminPath, type Env } from './admin'
 import { json, publicRequest } from './public-equipment'
 import { publicMeasurements } from './measurements'
+import { pruneAdminSessions, staffAuth } from './shared-admin-auth'
 
 export function createWorker(admin = adminHandler(), verify: ChallengeVerifier = verifyChallenge): ExportedHandler<Env> {
   return {
     async scheduled(_controller, env) {
       await pruneViewWindows(env.DB)
+      await pruneAdminSessions(env.DB)
       await env.DB.prepare(`DELETE FROM insight_view_windows WHERE rowid IN (
         SELECT rowid FROM insight_view_windows WHERE viewed_at < ? ORDER BY viewed_at LIMIT 5000
       )`).bind(Math.floor(Date.now()/1000)-600).run()
     },
     async fetch(request, env) {
       const url = new URL(request.url)
+      if (url.pathname.startsWith('/api/staff-auth/')) return staffAuth(request,url,env.DB,env.ADMIN_ORIGIN)
       if (adminPath(url.pathname)) return admin(request, url, env)
       if (/^\/api\/insights(?:\/|$)/.test(url.pathname)) {
         try { return await publicInsights(request,url,env,verify) }

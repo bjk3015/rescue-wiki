@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { URL } from 'node:url'
 import { createTestHarness } from 'wrangler'
 import { startAdminHarness } from './fixtures/admin-harness.mjs'
 import { seedPublicEquipment } from './fixtures/public-equipment.mjs'
@@ -43,7 +44,9 @@ test('관리자 인증, D1 수정본, 복제, 미리보기 및 공개 제한', a
 
   try {
     for (const page of ['/admin', '/admin/equipment/test/preview']) {
-      assert.equal((await harness.fetch(page)).status, 401)
+      const login = await harness.fetch(page,{redirect:'manual'})
+      assert.equal(login.status,303)
+      assert.equal(new URL(login.headers.get('Location')).pathname,'/staff-login')
     }
     const page = await harness.fetch('/admin/equipment/new', { headers: auth })
     assert.equal(page.status, 200)

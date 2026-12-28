@@ -2,7 +2,7 @@
 
 ## 로컬 검증
 
-저장소 루트에서 `npm ci`, `npm run build`, `npm run check:admin`을 실행한다. 검증 스크립트는 격리된 Worker와 임시 D1·R2를 시작하고 기존 마이그레이션 및 예제 데이터를 적용한다. 실행할 때마다 임시 RSA 키로 테스트 JWT를 서명하고 종료 시 환경을 폐기한다. 테스트 계정은 `admin@example.test`이며 API에는 실제 인증 헤더와 같은 이름으로 테스트 JWT를 전달한다. 브라우저 검증에서는 같은 JWT를 루프백 전용 테스트 쿠키로 전달한다. 운영 빌드의 Worker는 테스트 진입점과 쿠키를 사용하지 않으며, 인증 설정이 없으면 관리자 경로를 차단한다.
+저장소 루트에서 `npm ci`, `npm run build`, `npm run check:admin`, `npm run check:auth`를 실행한다. 검증 스크립트는 격리된 Worker와 임시 D1·R2를 시작하고 기존 마이그레이션 및 예제 데이터를 적용한다. 실행할 때마다 임시 RSA 키로 테스트 JWT를 서명하고 종료 시 환경을 폐기한다. 테스트 계정은 `admin@example.test`이며 API에는 실제 인증 헤더와 같은 이름으로 테스트 JWT를 전달한다. 브라우저 검증에서는 같은 JWT를 루프백 전용 테스트 쿠키로 전달한다. 공용 비밀번호는 시험 중 무작위로 만들며 코드나 로그에 기록하지 않는다. 운영 빌드의 Worker는 테스트 진입점과 쿠키를 사용하지 않으며, 인증 설정이 없으면 관리자 경로를 차단한다.
 
 ## 운영 설정 절차
 
@@ -14,6 +14,19 @@
 4. 승인된 계정과 불허 계정으로 로그인, 로그아웃, 세션 갱신 및 만료를 확인한다. 미인증 직접 URL, 다른 호스트, 관리자 헤더만 보낸 요청, 다른 출처의 변경 요청이 거부되는지 확인한다. 실제 Access 공개키 조회 및 키 교체, 공개 사용자 경로의 익명 접근, 비공개 전환 후 운영 파일 접근도 확인한다.
 
 Worker는 공식 Access 애플리케이션 토큰 헤더 `Cf-Access-Jwt-Assertion`을 사용한다. 팀의 `/cdn-cgi/access/certs`가 제공하는 공개키로 RS256 서명을 검증하고, 발급자, 애플리케이션 AUD, 만료, 신원 및 이메일 허용 목록을 확인한다. 공개키 조회에 실패하거나 서명을 확인할 수 없으면 접근을 거부한다. 관리자 변경 요청은 정확한 `Origin`과 같은 출처의 스크립트가 보내는 `X-Rescue-CSRF` 헤더가 모두 필요하며 교차 출처 요청을 허용하는 CORS 헤더를 제공하지 않는다. 브라우저에서 세션이 만료되면 재로그인을 안내한다. 장비 편집 탭은 입력을 메모리에 보존하고 인증 갱신 후 저장을 재시도할 수 있다. 로그아웃은 공식 Access 로그아웃 주소로 이동한다. 운영에서 사용하는 IdP의 별도 로그인 세션은 해당 IdP 정책을 따른다.
+
+## STEP 9 검증환경 공용 비밀번호 전환
+
+운영환경은 별도 승인 전까지 위 Access 경로와 이메일 인증을 그대로 사용한다. 검증환경에서는 아래 순서로 전환한다.
+
+1. 마이그레이션 `0016_admin_shared_login.sql`과 Worker를 배포한다. 이때 기존 Access의 `/admin`, `/admin/*`, `/api/admin`, `/api/admin/*` 보호 경로는 유지한다. 총괄관리자가 기존 이메일 인증으로 `/admin/password`를 열어 **중부소방서 공용 비밀번호**를 직접 설정한다. 비밀번호는 대화·GitHub·명령 인수에 입력하지 않는다.
+2. 기존 Access 로그인이 유지된 상태에서 `/admin/access`를 열어 복구용 세션 발급과 `/admin` 이동을 확인한다. 공용 비밀번호 설정 후 `/staff-login`에서 로그인 응답과 세션 발급을 확인한다. 이 시점에는 기존 Access가 `/admin`을 먼저 보호하므로 공용 로그인만으로 관리자 화면까지 진행되지 않는다.
+3. 검증환경 Zero Trust Access 앱의 보호 경로를 **`/admin/access`만** 남기도록 변경한다. 관리자 이메일 Allow 정책, 팀 도메인과 AUD는 그대로 유지한다. `/admin`과 `/api/admin`은 Worker의 공용 세션 또는 복구용 Access 세션 검증으로 보호한다. 관리자 권한이 없는 요청은 서버에서 401·403으로 차단한다.
+4. 시크릿 창에서 `/admin`이 `/staff-login`으로 이동하는지, 공용 로그인 후 관리자 화면·API·비공개 파일이 열리는지, 로그아웃 후 차단되는지 확인한다. 비밀번호 변경은 **관리자 비밀번호** 메뉴에서 수행하고 기존 공용 세션이 모두 무효화되는지 확인한다. `/admin/access`는 총괄관리자·비상 복구용으로 다시 확인한다. 문제가 있으면 Access 앱의 기존 네 보호 경로를 복원해 이메일 인증으로 돌아간다.
+
+비밀번호 원문은 저장하지 않는다. 무작위 16바이트 salt와 PBKDF2-SHA256 600,000회 결과만 D1에 저장한다. 세션은 256비트 난수의 SHA-256만 D1에 저장하고 브라우저에는 8시간 만료의 `Secure; HttpOnly; SameSite=Strict` 쿠키로 전달한다. 관서·클라이언트별 로그인 실패 5회부터 15분 동안 차단한다. 비밀번호 변경은 관서의 기존 공용 세션을 모두 삭제하며 Access 복구 세션은 유지한다. 현재는 `station-jungbu`만 허용하고 향후 관서 확장에 필요한 FK와 관서 ID를 저장한다. 관서별 자료 접근 분리는 향후 별도 구현 전까지 활성화하지 않는다.
+
+관리자 화면의 JSON 백업은 비밀번호 해시·세션·실패 기록을 포함하지 않는다. 전체 D1 SQL 백업에는 해시가 포함되므로 백업 파일을 비밀자료로 보호한다. JSON 백업을 복원한 환경에서는 Access 총괄관리자가 새 공용 비밀번호를 설정한다. 무료 요금제에서 로그인 요청의 실제 CPU 사용량은 검증환경의 비밀번호 설정 후 측정한다.
 
 - [Cloudflare Access 애플리케이션 토큰 검증](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
 - [Cloudflare Access 세션과 로그아웃](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/)

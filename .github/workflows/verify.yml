@@ -32,6 +32,7 @@ jobs:
       - run: npm run check:data
       - run: npm run check:public
       - run: npm run check:admin
+      - run: npm run check:auth
       - run: npm run check:content
       - run: npm run check:pdf
         env:

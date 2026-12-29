@@ -84,15 +84,25 @@ test('관서 공용 비밀번호, 세션, 제한, Access 복구 및 화면', {ti
   const again=await api('/api/staff-auth/login',{method:'POST',body:{stationId:'station-jungbu',proof:nextProof},ip:'203.0.113.13'})
   assert.equal(again.status,200)
   const againCookie=again.headers.get('Set-Cookie').split(';')[0]
+  const mixedLogout=await api('/api/admin/logout',{method:'POST',cookie:againCookie,jwtToken:jwt})
+  assert.equal(mixedLogout.status,200)
+  assert.equal((await mixedLogout.json()).location,'/cdn-cgi/access/logout')
+  assert.equal((await api('/api/admin/session',{cookie:againCookie})).status,401)
   const resetSalt=makePasswordSalt()
+  const resetProof=await proof(resetPassword,resetSalt)
   const reset=await api('/api/admin/password',{method:'POST',cookie:accessCookie,
-    body:{currentProof:'',newProof:await proof(resetPassword,resetSalt),newSalt:resetSalt}})
+    body:{currentProof:'',newProof:resetProof,newSalt:resetSalt}})
   assert.equal(reset.status,200)
   assert.equal((await api('/api/admin/session',{cookie:againCookie})).status,401)
   assert.equal((await api('/api/admin/session',{cookie:accessCookie})).status,200)
   const bye=await api('/api/admin/logout',{method:'POST',cookie:accessCookie})
   assert.equal(bye.status,200)
   assert.equal((await api('/api/admin/session',{cookie:accessCookie})).status,401)
+  const sharedAgain=await api('/api/staff-auth/login',{method:'POST',body:{stationId:'station-jungbu',proof:resetProof},ip:'203.0.113.15'})
+  assert.equal(sharedAgain.status,200)
+  const sharedCookie=sharedAgain.headers.get('Set-Cookie').split(';')[0]
+  assert.equal((await api('/api/admin/logout',{method:'POST',cookie:sharedCookie})).status,200)
+  assert.equal((await api('/api/admin/session',{cookie:sharedCookie})).status,401)
 
   const browser=await puppeteer.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,
     args:['--no-sandbox','--disable-dev-shm-usage','--no-proxy-server']})

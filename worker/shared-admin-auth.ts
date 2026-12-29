@@ -175,8 +175,11 @@ export async function changeStationPassword(request:Request,db:D1DatabaseSession
     identity.authMethod==='shared'?clearCookie:undefined)
 }
 
-export async function logoutAdmin(db:D1DatabaseSession,identity:AdminIdentity) {
-  if(identity.sessionHash) await db.prepare('DELETE FROM admin_sessions WHERE session_hash=?').bind(identity.sessionHash).run()
+export async function logoutAdmin(db:D1DatabaseSession,identity:AdminIdentity,request:Request) {
+  const token=cookie(request)
+  const cookieHash=token ? await sha256(encoder.encode(token)) : null
+  for(const hash of new Set([identity.sessionHash,cookieHash].filter((value):value is string=>Boolean(value))))
+    await db.prepare('DELETE FROM admin_sessions WHERE session_hash=?').bind(hash).run()
   return response({location:identity.authMethod==='shared'?'/staff-login':'/cdn-cgi/access/logout'},200,clearCookie)
 }
 

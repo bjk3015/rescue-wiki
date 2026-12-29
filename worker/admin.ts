@@ -72,7 +72,7 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
     if (path === '/api/admin/equipment-departments') return equipmentDepartments(db)
     if (path === '/api/admin/equipment') return listEquipment(db, url.searchParams)
   }
-  if (method === 'POST' && path === '/api/admin/logout') return logoutAdmin(db,identity)
+  if (method === 'POST' && path === '/api/admin/logout') return logoutAdmin(db,identity,request)
   if (method === 'POST' && path === '/api/admin/password') return identity.authMethod
     ? changeStationPassword(request,db,identity,env.VIEW_RATE_SECRET) : problem(403,'비밀번호 변경 권한을 확인하세요.')
   if (method === 'POST' && path === '/api/admin/equipment') {

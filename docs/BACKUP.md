@@ -50,3 +50,7 @@ Cloudflare 검증환경에서 전체 내보내기와 별도 복구 리소스에 
 ## STEP 7-2 오프사이트 보관 예외
 
 이번 운영 배포에 한해 사용자가 검증된 로컬 백업 사용과 오프사이트 보관 생략을 승인했다. 배포 전 백업은 `/workspace/step72-production-backups/pre-0015`, 격리 복원은 `/workspace/step72-production-backups/isolated-restore`에 있다. SQL 및 R2 파일 체크섬과 복원 결과를 검증했으며 배포 후 기존 D1 데이터와 R2 파일의 동일성을 대조했다. 두 경로는 Cloud 작업 환경의 임시 로컬 위치이며 영구 보관을 보장하지 않는다. 이 예외는 이후 배포에 자동 적용되지 않는다.
+
+## STEP 9 운영 백업
+
+2026-12-29 운영 D1 SQL과 참조된 R2 파일 13개를 `/workspace/step9-production-backups/pre-0016-20261229`에 캡처했다. 무결성 검사와 `/workspace/step9-production-backups/isolated-restore-20261229` 격리 복원이 통과했다. AES-256 ZIP `/workspace/step9-production-backups/rescue-wiki-production-pre-0016-2026-12-29-aes256.zip`의 SHA-256은 `909141d2d03f85e260485a45a128211a4eaef5da5e0903ac282614fdbbe86873`이며 사용자가 PC 다운로드를 확인했다. ZIP 비밀번호는 별도 보관하며 Git과 문서에 저장하지 않는다. 마이그레이션 직전 운영 D1 전체 SQL이 백업과 바이트 단위로 같고 원격 R2 파일 13개의 크기·SHA-256이 일치해 새 백업을 만들지 않았다. Cloud 작업 환경의 원본 경로는 영구 보관처가 아니며 PC 사본은 실제 장기 보관 위치와 접근 통제를 별도로 관리한다.

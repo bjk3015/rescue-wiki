@@ -17,7 +17,7 @@ Worker는 공식 Access 애플리케이션 토큰 헤더 `Cf-Access-Jwt-Assertio
 
 ## STEP 9 검증환경 공용 비밀번호 전환
 
-운영환경은 별도 승인 전까지 위 Access 경로와 이메일 인증을 그대로 사용한다. 검증환경에서는 아래 순서로 전환한다.
+검증환경 도입 당시 운영환경은 위 Access 경로와 이메일 인증을 유지했다. 검증환경은 아래 순서로 전환했다.
 
 1. 마이그레이션 `0016_admin_shared_login.sql`과 Worker를 배포한다. 이때 기존 Access의 `/admin`, `/admin/*`, `/api/admin`, `/api/admin/*` 보호 경로는 유지한다. 총괄관리자가 기존 이메일 인증으로 `/admin/password`를 열어 **중부소방서 공용 비밀번호**를 직접 설정한다. 비밀번호는 대화·GitHub·명령 인수에 입력하지 않는다.
 2. 기존 Access 로그인이 유지된 상태에서 `/admin/access`를 열어 복구용 세션 발급과 `/admin` 이동을 확인한다. 공용 비밀번호 설정 후 `/staff-login`에서 로그인 응답과 세션 발급을 확인한다. 이 시점에는 기존 Access가 `/admin`을 먼저 보호하므로 공용 로그인만으로 관리자 화면까지 진행되지 않는다.
@@ -27,6 +27,10 @@ Worker는 공식 Access 애플리케이션 토큰 헤더 `Cf-Access-Jwt-Assertio
 비밀번호 원문은 저장하거나 Worker에 전송하지 않는다. 관리자 브라우저가 무작위 16바이트 salt와 PBKDF2-SHA256 600,000회로 증명값을 만들고, Worker는 기존 고엔트로피 `VIEW_RATE_SECRET`을 도메인 분리 HMAC 키로 사용해 증명값의 검증자를 D1에 저장한다. 이 Secret을 변경하면 공용 비밀번호도 Access 복구 경로에서 다시 설정해야 한다. 최소 14자는 관서 공용 비밀번호의 분산 대입 위험을 줄이기 위한 기준이며 4자리 숫자 등으로 낮추지 않는다. 세션은 256비트 난수의 SHA-256만 D1에 저장하고 브라우저에는 8시간 만료의 `Secure; HttpOnly; SameSite=Strict` 쿠키로 전달한다. 관서·클라이언트별 로그인 실패 5회부터 15분 동안 차단한다. 비밀번호 변경은 관서의 기존 공용 세션을 모두 삭제하며 Access 복구 세션은 유지한다. 현재는 `station-jungbu`만 허용하고 향후 관서 확장에 필요한 FK와 관서 ID를 저장한다. 관서별 자료 접근 분리는 향후 별도 구현 전까지 활성화하지 않는다.
 
 관리자 화면의 JSON 백업은 비밀번호 해시·세션·실패 기록을 포함하지 않는다. 전체 D1 SQL 백업에는 해시가 포함되므로 백업 파일을 비밀자료로 보호한다. JSON 백업을 복원한 환경에서는 Access 총괄관리자가 새 공용 비밀번호를 설정한다. 무료 요금제에서 로그인 요청의 실제 CPU 사용량은 검증환경의 비밀번호 설정 후 측정한다.
+
+### 운영 `info` 전환 순서
+
+STEP 9 운영 D1 0016과 Worker 배포 후에도 Access의 기존 네 관리자 보호 경로를 먼저 유지한다. 총괄관리자는 운영 `/admin/password`에 기존 Access 이메일 인증으로 들어가 운영 전용 공용 비밀번호를 직접 설정한다. 검증환경의 비밀번호·세션을 운영 D1로 복사하지 않는다. 이어 `/admin/access`에서 이메일 인증의 복구 진입을 확인한다. 그 다음 운영 Zero Trust Access 앱에서 보호 경로를 **`/admin/access`만** 남기고 기존 Allow 이메일 정책·팀 도메인·AUD를 유지한다. 관리자 경로와 API는 Worker의 서버 세션 검증이 담당한다. 새 시크릿 창에서 `/staff-login` 공용 로그인, 대시보드·관리자 API·비공개 파일 열람, 로그아웃 뒤 차단 및 미승인 요청 차단을 확인한다. 문제가 생기면 기존 네 보호 경로를 복원한다. 비밀번호 원문과 인증 헤더를 대화·GitHub·로그에 기록하지 않는다.
 
 - [Cloudflare Access 애플리케이션 토큰 검증](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
 - [Cloudflare Access 세션과 로그아웃](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/)

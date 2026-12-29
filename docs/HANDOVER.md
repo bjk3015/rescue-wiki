@@ -1,12 +1,12 @@
 # 구조위키 개발·운영 인수인계
 
-기준일은 2026-12-15(한국시간)이다. GitHub 저장소 `bjk3015/rescue-wiki`를 개발 기준으로 사용한다. 이 문서와 연결된 문서를 읽으면 새 Chat이나 Work에서도 이전 대화 없이 이어갈 수 있다. 기존 개발 대화는 보관하고 현재 지정된 WORK 대화방을 협업 창구로 사용한다.
+기준일은 2026-12-29(한국시간)이다. GitHub 저장소 `bjk3015/rescue-wiki`를 개발 기준으로 사용한다. 이 문서와 연결된 문서를 읽으면 새 Chat이나 Work에서도 이전 대화 없이 이어갈 수 있다. 기존 개발 대화는 보관하고 현재 지정된 WORK 대화방을 협업 창구로 사용한다.
 
 ## 새 작업 시작
 
 1. 최신 `main`과 열린 PR을 확인한다. [AGENTS.md](../AGENTS.md), [README](../README.md), [요구사항](REQUIREMENTS.md), [단계별 로드맵](ROADMAP.md), [인수 검증표](ACCEPTANCE.md)를 읽는다.
-2. 운영 Worker 이름은 `info`다. STEP 6-1 사용자 화면은 [PR #18](https://github.com/bjk3015/rescue-wiki/pull/18) 병합 커밋 `b821b95`에서 운영에 반영됐다. [PR #17](https://github.com/bjk3015/rescue-wiki/pull/17)의 운영 인수인계도 main에 병합됐다.
-3. Node.js 24에서 `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build`, `npm run check`로 로컬 검증한다. PR과 `main`의 GitHub Actions 결과도 확인한다. [기존 main CI](https://github.com/bjk3015/rescue-wiki/actions/runs/48239631459)
+2. 운영 Worker 이름은 `info`다. STEP 9 관리자 로그인과 PDF 레이아웃 5까지 운영에 반영됐다. 현재 배포 버전과 마이그레이션은 아래 표 및 [운영 적용 기록](#step-9-운영-배포-상태-2026-12-29)을 따른다.
+3. Node.js 24에서 변경 범위에 필요한 로컬 검증을 수행하고 PR과 `main`의 GitHub Actions 결과를 확인한다. 전체 회귀검증은 기능 변경을 마친 뒤 한 번 실시한다. [STEP 9 main CI](https://github.com/bjk3015/rescue-wiki/actions/runs/52453351138)
 
 기능 판단은 [요구사항](REQUIREMENTS.md)과 [UI 설계](DESIGN.md)를, 관리자 작업은 [관리자 안내](ADMIN_GUIDE.md)를 따른다. 로드맵과 스크린샷에 남아 있는 과거 단계 화면은 당시 검증 기록이다.
 
@@ -15,14 +15,14 @@
 | 항목 | 검증 | 운영 |
 | --- | --- | --- |
 | 공개 주소 | `https://rescue-wiki-staging.rescuewiki.workers.dev` | `https://info.rescuewiki.workers.dev` |
-| Worker | `rescue-wiki-staging`, STEP 7-1 배포 버전 `a1682dc0-0ebe-4e28-a8c6-c692742d25fe` | `info`, STEP 7-2 배포 버전 `11e82c34-fd2c-4358-9f09-33b452c92326` |
-| D1 / R2 | 모두 `rescue-wiki-staging`. 시험 자료와 이력 유지 | 모두 `rescue-wiki-production`. D1 마이그레이션 0001~0015 적용. 기존 장비 2건·생성 PDF 1건 및 R2 비공개 파일 1건 보존 |
-| Access / Turnstile | 새 호스트의 관리자 경로 4개, 기존 이메일 정책과 위젯 호스트 확인 | 전용 Access 앱과 Turnstile 위젯 구성 확인. 초기 이메일 목록은 검증환경과 동일 |
-| 검수 | 새 주소에서 공개 열람과 Access 로그인 확인. 수정 요청이 D1에 접수됨 | STEP 5-3 배포·실사용 검수 완료. 시험 장비 휴지통 이동, 시험 접수 2건 종결 |
+| Worker | `rescue-wiki-staging`, STEP 9 검증 버전 `6dd98f58-b4b6-4070-928a-ac5be8641a09` | `info`, STEP 9 운영 버전 `44122122-3d76-41df-bcb4-73d43f9c6c93` |
+| D1 / R2 | 모두 `rescue-wiki-staging`. 시험 자료와 이력 유지, D1 0016 적용 | 모두 `rescue-wiki-production`. D1 0016 적용. 검증 자료 이전 없이 기존 자료 보존 |
+| Access / Turnstile | 공용 로그인과 `/admin/access` 복구 경로. 기존 위젯 호스트 유지 | 공용 로그인과 `/admin/access` 이메일 복구 경로. 기존 Turnstile 유지 |
+| 검수 | STEP 9 공용 로그인·로그아웃과 미인증 차단 확인 | STEP 9 로그인·로그아웃, 공개 자료 열람, 로프발사총 레이아웃 5 PDF 확인. 직접 HTTP 접속은 현재 Cloud 환경에서 차단 |
 
 검증 Worker의 새 주소 재배포 전에 D1 33개 테이블과 R2 24개 객체를 백업하고 격리 복원을 확인했다. 배포 후 R2 목록과 D1 참조 무결성을 확인했다. 백업은 작업 환경의 보호된 저장 경로에 있으며, 새 실행 환경에서 필요하면 관리자에게 보관 위치와 접근 권한을 확인하고 [백업 절차](BACKUP.md)의 무결성 검사를 수행한다. 작업 환경 경로는 영구 저장 위치로 간주하지 않는다.
 
-환경별 `cloudflare.staging.local`과 `cloudflare.production.local`은 [배포 절차](DEPLOYMENT.md)에 따라 실제 리소스 값으로 준비한다. 운영 Access는 `/admin`, `/admin/*`, `/api/admin`, `/api/admin/*`를 보호한다. STEP 9 검증환경은 공용 로그인 전환 후 Access 보호 경로를 `/admin/access`로 좁혔으며, 나머지 관리자 경로는 Worker가 공용 세션 또는 Access 복구 세션을 검증한다. `PUBLIC_SITE_ORIGIN`, `ADMIN_ORIGIN`, Access 팀·AUD와 Turnstile 공개 키는 해당 환경과 일치해야 한다. Worker의 `ADMIN_EMAILS`, `TURNSTILE_SECRET`, `CORRECTION_RATE_SECRET`, `VIEW_RATE_SECRET` 및 최소 권한 `CF_ANALYTICS_TOKEN`은 Cloudflare Secret으로 관리한다. 비밀값, 관리자 이메일, 실제 백업 파일은 Git에 기록하지 않는다.
+환경별 `cloudflare.staging.local`과 `cloudflare.production.local`은 [배포 절차](DEPLOYMENT.md)에 따라 실제 리소스 값으로 준비한다. STEP 9 검증·운영환경 모두 Access 보호 경로를 `/admin/access`로 좁혔으며, 나머지 관리자 경로는 Worker가 공용 세션 또는 Access 복구 세션을 검증한다. 운영 정책 경로 변경은 사용자 화면 보고에 근거하며 Access API로 직접 대조하지 못했다. `PUBLIC_SITE_ORIGIN`, `ADMIN_ORIGIN`, Access 팀·AUD와 Turnstile 공개 키는 해당 환경과 일치해야 한다. Worker의 `ADMIN_EMAILS`, `TURNSTILE_SECRET`, `CORRECTION_RATE_SECRET`, `VIEW_RATE_SECRET` 및 최소 권한 `CF_ANALYTICS_TOKEN`은 Cloudflare Secret으로 관리한다. 비밀값, 관리자 이메일, 실제 백업 파일은 Git에 기록하지 않는다.
 
 ## STEP 7-2 운영 반영 (2026-12-15)
 
@@ -145,4 +145,8 @@ PR #30 최신 구현 커밋 `e5052a1`의 CI 전체가 통과했다. 검증 Worke
 
 선행 PDF PR #29를 main 병합 커밋 `971c418`로, 관리자 인증 PR #30을 `b84b542`로 순차 병합했다. 각 main CI 실행 `52452610180`, `52453351138`은 모두 통과했다. 운영 D1·R2 백업은 `/workspace/step9-production-backups/pre-0016-20261229`에 있으며 D1 마이그레이션 15개·기존 테이블 52개, 참조된 R2 파일 13개를 포함한다. SQL·파일 체크섬과 `/workspace/step9-production-backups/isolated-restore-20261229` 격리 복원을 확인했다. AES-256 ZIP `/workspace/step9-production-backups/rescue-wiki-production-pre-0016-2026-12-29-aes256.zip`의 SHA-256은 `909141d2d03f85e260485a45a128211a4eaef5da5e0903ac282614fdbbe86873`이며 사용자가 PC 다운로드를 확인했다. 비밀번호는 저장소와 이 문서에 기록하지 않는다. 배포 직전 원격 D1 전체 SQL이 백업과 같고 R2 파일 13개의 크기·SHA-256도 일치해 반복 백업을 생략했다.
 
-main 기준 운영 dry-run과 기존 Secret 5종을 확인한 뒤 D1 `0016_admin_shared_login.sql`을 적용하고 Worker `info`를 `38ad618b-031b-47a7-8a13-d8787b097115`에서 `44122122-3d76-41df-bcb4-73d43f9c6c93`로 배포했다. 배포 후 D1 무결성 `ok`, 기존 52개 테이블의 모든 행 동일, 인증용 새 테이블 3개는 빈 상태, 마이그레이션 16개를 확인했다. R2는 배포에서 변경하지 않았다. Cloudflare Access 정책도 아직 변경하지 않았다. **남은 순서:** 총괄관리자가 운영 `/admin/password`에서 기존 Access 이메일 인증으로 공용 비밀번호 직접 설정 → `/admin/access` 복구 진입 확인 → 운영 Access의 보호 경로를 `/admin/access`만 남기도록 전환 → 새 시크릿 창 공용 로그인·로그아웃·미인증 차단 검증. 이 실행 환경에서 운영 호스트는 CONNECT 403으로 차단됐고 Access 앱 목록 API도 운영 앱을 반환하지 않아 실제 HTTP·정책 화면은 사용자 검증이 필요하다. 운영 계정 비밀값은 채팅·GitHub에 입력하지 않는다.
+main 기준 운영 dry-run과 기존 Secret 5종을 확인한 뒤 D1 `0016_admin_shared_login.sql`을 적용하고 Worker `info`를 `38ad618b-031b-47a7-8a13-d8787b097115`에서 `44122122-3d76-41df-bcb4-73d43f9c6c93`로 배포했다. 배포 후 D1 무결성 `ok`, 기존 52개 테이블의 모든 행 동일, 인증용 새 테이블 3개는 빈 상태, 마이그레이션 16개를 확인했다. R2는 배포에서 변경하지 않았다. 당시 Cloudflare Access 정책은 변경 전이었으며 후속 설정과 검증은 아래에 기록한다. 이 실행 환경에서 운영 호스트는 CONNECT 403으로 차단됐고 Access 앱 목록 API도 운영 앱을 반환하지 않아 실제 HTTP·정책 화면은 사용자 검증이 필요하다. 운영 계정 비밀값은 채팅·GitHub에 입력하지 않는다.
+
+운영 인증 전환 후속 확인: 총괄관리자가 운영 비밀번호를 직접 설정했고 D1 자격증명 1건을 확인했다. 사용자가 운영 Access 앱의 네 보호 경로를 `/admin/access` 하나로 바꿨다고 보고했다. 모바일 새 비공개 탭의 `/admin`은 이메일 인증 없이 공용 로그인 화면을 표시했고, 공용 비밀번호 로그인으로 대시보드가 열렸다. D1 공용 세션 1건 생성 후 로그아웃으로 0건이 됐으며 같은 탭의 `/admin`은 다시 공용 로그인으로 이동했다. 로그아웃 상태의 `/api/admin/session`은 인증 필요 오류를 반환했고 `/admin/access`는 Cloudflare 이메일 인증 화면을 표시했다. 토큰의 Access 앱 목록 API는 결과 0건이라 실제 정책 구성은 API로 대조하지 못했다. 운영 호스트는 이 Cloud 작업 환경에서 프록시 CONNECT 403으로 직접 요청할 수 없어 위 HTTP 결과는 사용자 모바일 확인에 근거한다. 사용자는 공개 첫 화면, 기존 장비 상세와 첨부자료의 정상 열람을 확인했다.
+
+운영 로프발사총의 기존 공개 통합 PDF는 레이아웃 4여서 제원 6개 중 3개가 둘째 쪽에 있었다. Worker 갱신은 기존 생성 PDF 파일을 다시 쓰지 않으므로 관리자 화면에서 내용을 변경하지 않고 새 통합 PDF를 생성했다. D1에서 레이아웃 5 `ready` 5쪽 작업이 최신 공개 PDF로 선택됐고 R2 파일의 크기·SHA-256이 일치한다. 새 파일의 첫 쪽에서 기본정보·제원 제목과 제원 6개 모두를 확인했고 둘째 쪽으로 밀린 제원은 없다. 사용자는 페이지 배치 문제 해결을 확인했다. 기존 레이아웃 4 파일과 원본 자료는 유지했다. 실제 미승인 이메일의 Access 복구 차단·비공개 파일 무세션 열람 차단·요청별 CPU는 운영 브라우저에서 별도 미검증이다.

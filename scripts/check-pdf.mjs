@@ -54,6 +54,11 @@ async function inspectOutput(bytes, name, temporary, slug, combined = false) {
   if (combined) {
     for (const required of ['장비 기본정보', '장비 제원', '영상 검증', '관련 PDF 검증', '가로형 첨부 검증', '출처 및 참고자료']) assert.ok(text.includes(required), required)
     const pages = text.split('\f')
+    assert.ok(pages[0].includes('장비 기본정보') && pages[0].includes('장비 제원') && pages[0].includes('검증 항목'), '기본정보와 제원은 첫 쪽에 함께 있어야 합니다.')
+    assert.ok(!pages[0].includes('사용방법'), '사용방법은 새 쪽에서 시작해야 합니다.')
+    const sectionPages = ['사용방법', '점검 및 정비방법', '주의사항'].map(title => pages.findIndex(page => page.includes(title)))
+    assert.ok(sectionPages[0] > 0 && sectionPages[1] > sectionPages[0] && sectionPages[2] > sectionPages[1], '구역별 새 쪽 순서')
+    assert.ok(sectionPages.every(index => pages[index].trim().length > 20), '구역별 빈 쪽 방지')
     const originalPage = pages.findIndex(page => page.includes('관련 PDF 검증') && page.includes('관련 자료'))
     assert.ok(originalPage >= 0, '첫 첨부 PDF 제목 페이지를 찾을 수 없습니다.')
     const originalStem = output(temporary, 'attachment-first')
@@ -154,10 +159,14 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   const notes = ['first-anchor', 'second-anchor'].map((anchor) => ({ anchor, referenceId: reference.id }))
   const usage = { key: 'print-usage', section: 'usage', title: '개별 PDF 검증', source: '출처 검증', description: null, mode: 'web',
     document: documentFixture(inline), schemaVersion: 1, fileId: null, footnotes: notes }
+  const maintenance = { ...usage, key: 'print-maintenance', section: 'maintenance', title: '점검 검증', source: null,
+    document: { type: 'doc', content: [paragraph('점검 및 정비방법은 새 쪽에서 시작합니다.')] }, footnotes: [] }
+  const precautions = { ...usage, key: 'print-precautions', section: 'precautions', title: '주의 검증', source: null,
+    document: { type: 'doc', content: [paragraph('주의사항은 새 쪽에서 시작합니다.')] }, footnotes: [] }
   const related = { key: 'print-related', section: 'related', title: '관련 PDF 검증', source: '원본 자료', description: null,
     mode: 'upload', document: null, schemaVersion: null, fileId: original, footnotes: [] }
   const relatedLandscape = { ...related, key: 'print-related-landscape', title: '가로형 첨부 검증', fileId: landscapeFile }
-  const content = { coverId: cover, specs: [{ label: '검증 항목', value: '예시 값' }], documents: [usage, related, relatedLandscape],
+  const content = { coverId: cover, specs: [{ label: '검증 항목', value: '예시 값' }], documents: [usage, maintenance, precautions, related, relatedLandscape],
     videos: [{ title: '영상 검증', source: 'YouTube', description: '원본 링크 예시', url: 'https://www.youtube.com/watch?v=example_123' }] }
   const draft = { ...initial, ...await change(base, 200, { ...basic, ...initial, content }, 'PUT') }
   const expected = { revisionId: draft.revisionId, editVersion: draft.editVersion, publicationId: null }
@@ -221,13 +230,13 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   }
   assert.equal((await change(base + '/pdf', 200, expected)).id, review.id)
   const versionSql = env.DB.prepare('UPDATE pdf_generation_jobs SET layout_version=? WHERE id=?')
-  assert.equal(await env.DB.prepare('SELECT layout_version FROM pdf_generation_jobs WHERE id=?').bind(review.id).first('layout_version'),4)
+  assert.equal(await env.DB.prepare('SELECT layout_version FROM pdf_generation_jobs WHERE id=?').bind(review.id).first('layout_version'),5)
   await versionSql.bind(1,review.id).run()
   try {
     assert.equal((await get(base + '/pdf')).state,'stale')
     await api(base + '/files/' + combined.id)
   } finally {
-    await versionSql.bind(3,review.id).run()
+    await versionSql.bind(5,review.id).run()
   }
   await get(base + '/preview?review=' + review.id)
   await ui.waitForSelector('.publishing-panel')
@@ -366,14 +375,14 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   assert.equal(retry.state, 'ready')
   const working = await latest(created.id)
   const reversed = structuredClone(working.content)
-  const web = reversed.documents.find((item) => item.mode === 'web')
+  const web = reversed.documents.find((item) => item.section === 'usage' && item.mode === 'web')
   web.document.content.reverse()
   reversed.footnoteEdits = true
   const edited = await change(base, 200, { ...working, content: reversed }, 'PUT')
   await change(base + '/publish', 409, { ...revision, reviewId: retry.id })
   await api(base + '/preview?review=' + retry.id, 409)
   const preview = await get(base + '/preview')
-  assert.equal(preview.documents.find((item) => item.document).footnotes.length, 2)
+  assert.equal(preview.documents.find((item) => item.section === 'usage' && item.document).footnotes.length, 2)
   await ui.goto(`${origin}/admin/equipment/${created.id}/preview`)
   assert.equal(await (await ui.waitForSelector('.footnote-button')).evaluate((button) => button.parentElement.parentElement.textContent), '공통 참고자료 예시[1]')
   await cooldown()
@@ -448,8 +457,14 @@ test('실제 Chromium PDF 출력, 자료 버전, 게시 충돌 및 PC·모바일
   assert.equal(await env.DB.prepare('SELECT browser_ms FROM pdf_generation_jobs WHERE id=?').bind(reused.id).first('browser_ms'),0)
   const shortElapsed = Date.now()-before
   const shortFile = shortReview.files.find(entry => entry.combined)
-  assert.equal(shortFile.pages,1)
+  assert.equal(shortFile.pages,4)
   const shortBytes = new Uint8Array(await (await api(shortBase + '/files/' + shortFile.id)).arrayBuffer())
+  const shortPath = output(temporary,'short-sections.pdf')
+  await writeFile(shortPath,shortBytes)
+  const shortPages = execFileSync('pdftotext',['-layout',shortPath,'-'],{encoding:'utf8'}).split('\f').filter(page=>page.trim())
+  assert.ok(shortPages[0].includes('장비 기본정보') && shortPages[0].includes('장비 제원'))
+  for (const [index,title] of ['사용방법','점검 및 정비방법','주의사항'].entries())
+    assert.ok(shortPages[index+1].includes(title) && shortPages[index+1].includes('페이지를 나누지 않는 짧은 본문'))
   if (reportDir) await writeFile(output(reportDir,'short-continuous.pdf'),shortBytes)
   const shortTiming = await env.DB.prepare('SELECT browser_ms,finished_at-started_at AS elapsed FROM pdf_generation_jobs WHERE id=?').bind(shortReview.id).first()
   t.diagnostic(JSON.stringify({

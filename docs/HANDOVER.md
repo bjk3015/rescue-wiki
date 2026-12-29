@@ -118,3 +118,9 @@ PR #25 사용자 검수 보완: 메인 인사이트 카드의 외곽/여백, 관
 최신 main `622e493`에서 별도 `feat/equipment-department-filter` 브랜치로 구조장비의 보유 부서 연계 및 공개 필터를 개발한다. 기존 측정장비 조직 정보를 재사용하고 새 마이그레이션은 0015다. 검증환경에만 배포하며 운영 `info`는 변경하지 않는다. 관리자·공개 보유 정보의 분리와 사용자 LocalStorage 선택은 `docs/REQUIREMENTS.md`, `docs/DESIGN.md`, `docs/ACCEPTANCE.md`를 따른다.
 
 STEP 7-1 검증환경 적용 결과(2026-12-15): PR #26 구현 커밋 `d8fcd5e`의 CI 실행 `49467335457`에서 전체 검사 통과. 검증 D1·R2 전체 백업은 저장소 밖 `/workspace/step71-staging-backups/pre-0015`에 임시 보관하며 R2 26개 객체의 무결성과 격리 복원(`/workspace/step71-staging-backups/isolated-restore`)을 확인했다. dry-run 후 검증 D1에 `0015_equipment_departments.sql`을 적용하고 Worker `a1682dc0-0ebe-4e28-a8c6-c692742d25fe`를 배포했다. 배포 전후 기존 D1 테이블 지문은 일치하고 무결성은 `ok`다. 공개 API의 전체 장비 5건·부서 선택지 6곳·공개 승인된 구조대 보유 연결 0건을 확인했다. 관리자 경로는 Access 로그인으로 이동하고 Secret 5종과 검증 D1·R2 바인딩이 유지된다. 이후 사용자가 STEP 7-1 최종 검수 완료를 알리고 운영 반영을 승인했다. 이 백업 경로는 영구 보관처가 아니다.
+
+## 통합 PDF 레이아웃 5 작업
+
+최신 main `f4e43e9`에서 `fix/combined-pdf-section-pages`를 시작했다. 첫 쪽 기본정보·제원 묶음, 대표사진 중앙 정렬, 사용방법·점검 및 정비방법·주의사항의 새 쪽 시작을 구현했다. 기존 관련자료 제목/첨부 첫 쪽 합성과 원본 파일은 그대로 사용한다. DB 마이그레이션은 없다. 격리 Chromium 출력 예시는 저장소 밖 `/workspace/pdf-section-after`에 있다. 기존 레이아웃 4 생성물은 보존하고 새 생성 작업만 레이아웃 5를 사용한다. 검증환경 적용과 실제 관리자 PDF 확인 결과는 배포 후 기록하며 운영 `info`는 변경하지 않는다.
+
+로컬 PDF 회귀검증과 페이지 시험, 타입 검사·린트·빌드 및 검증환경 dry-run을 통과했다. 검증 Worker `68afc600-96c3-471c-a553-f0fc66ff398a`에 배포했고 검증 `/api/health`와 공개 첫 화면은 200이다. 기존 Secret 5종과 D1·R2 바인딩을 확인했다. 실제 Access 관리자 세션에서 생성한 PDF의 페이지별 출력은 아직 검수하지 못했다. 가상 자료 예시는 `docs/screenshots/pdf-layout5-*.pdf/png`로 저장했다. 운영 `info`와 기존 데이터는 변경하지 않았다.

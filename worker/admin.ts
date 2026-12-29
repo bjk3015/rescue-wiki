@@ -17,6 +17,7 @@ import { json, type PublicEnv } from './public-equipment'
 import { adminCalibration } from './measurement-calibration'
 import { adminMeasurementDevices } from './measurement-devices'
 import { adminMeasurements } from './measurements'
+import { accessRecovery, changeStationPassword, logoutAdmin, passwordSettings, sharedIdentity } from './shared-admin-auth'
 
 export interface Env extends PublicEnv, AccessConfig, OperationsEnv, UsageEnv {
   ASSETS: Fetcher
@@ -38,8 +39,8 @@ function loginPage(status: number) {
       main{max-width:32rem;margin:6vh auto;padding:1.5rem}a{color:inherit;margin-right:1rem}
       a:focus-visible{outline:2px solid #008275;outline-offset:4px}</style>
     <header><img src="/brand/rescue-wiki.png" width="36" height="36" alt=""> 구조위키</header><main><h1>${title}</h1>
-    <p>관리자 계정은 이 사이트의 Cloudflare Access에서 인증합니다.</p>
-    ${status === 401 ? '<a href="/admin">로그인 다시 시도</a>' : ''}
+    <p>관서 공용 비밀번호 또는 총괄관리자 Access 인증을 확인하세요.</p>
+    <a href="/staff-login">공용 비밀번호 로그인</a><a href="/admin/access">총괄관리자 Access 로그인</a>
     <a href="/">일반 사용자 화면</a></main></html>`,
   { status, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
 }
@@ -62,14 +63,18 @@ async function api(request: Request, url: URL, env: Env, identity: AdminIdentity
   if (operations) return operations
   if (path === '/api/admin/usage' && (method === 'GET' || method === 'POST')) return usage(db, env, method === 'POST')
   if (method === 'GET') {
-    if (path === '/api/admin/session') return json(identity)
+    if (path === '/api/admin/session') return json({sub:identity.sub,email:identity.email,expiresAt:identity.expiresAt,
+      authMethod:identity.authMethod,stationId:identity.stationId})
+    if (path === '/api/admin/password') return passwordSettings(db)
     if (path === '/api/admin/files') return listAssets(db, url.searchParams)
     if (path === '/api/admin/dashboard') return dashboard(db)
     if (path === '/api/admin/categories') return categories(db)
     if (path === '/api/admin/equipment-departments') return equipmentDepartments(db)
     if (path === '/api/admin/equipment') return listEquipment(db, url.searchParams)
   }
-  if (method === 'POST' && path === '/api/admin/logout') return json({ location: '/cdn-cgi/access/logout' })
+  if (method === 'POST' && path === '/api/admin/logout') return logoutAdmin(db,identity,request)
+  if (method === 'POST' && path === '/api/admin/password') return identity.authMethod
+    ? changeStationPassword(request,db,identity,env.VIEW_RATE_SECRET) : problem(403,'비밀번호 변경 권한을 확인하세요.')
   if (method === 'POST' && path === '/api/admin/equipment') {
     const input = await readBasic(request, db)
     return input ? createEquipment(db, input.basic, identity.sub) : problem(400, '입력값을 확인하세요.')
@@ -114,9 +119,16 @@ export function adminHandler(authenticate = verifyAccess(), print?: WithPrinter)
     const isApi = /^\/api\//i.test(url.pathname)
     let response
     try {
-      const identity = await authenticate(request, env)
+      if (url.pathname === '/admin/access' && (request.method === 'GET' || request.method === 'HEAD')) {
+        const access = await authenticate(request,env)
+        return typeof access === 'number' ? loginPage(access) : accessRecovery(env.DB,access)
+      }
+      const access = await authenticate(request, env)
+      const identity = typeof access === 'number' ? await sharedIdentity(request,env.DB) ?? access : access
       if (typeof identity === 'number') {
-        response = isApi ? problem(identity, identity === 401 ? '관리자 로그인이 필요합니다.'
+        response = !isApi && identity === 401 && (request.method === 'GET' || request.method === 'HEAD')
+          ? Response.redirect(new URL('/staff-login',url).href,303)
+          : isApi ? problem(identity, identity === 401 ? '관리자 로그인이 필요합니다.'
           : identity === 403 ? '관리자 권한이 필요합니다.' : '관리자 인증이 설정되지 않았습니다.') : loginPage(identity)
       } else if (isApi) {
         response = await api(request, url, env, identity, pdf)

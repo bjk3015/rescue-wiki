@@ -22,7 +22,7 @@
 
 검증 Worker의 새 주소 재배포 전에 D1 33개 테이블과 R2 24개 객체를 백업하고 격리 복원을 확인했다. 배포 후 R2 목록과 D1 참조 무결성을 확인했다. 백업은 작업 환경의 보호된 저장 경로에 있으며, 새 실행 환경에서 필요하면 관리자에게 보관 위치와 접근 권한을 확인하고 [백업 절차](BACKUP.md)의 무결성 검사를 수행한다. 작업 환경 경로는 영구 저장 위치로 간주하지 않는다.
 
-환경별 `cloudflare.staging.local`과 `cloudflare.production.local`은 [배포 절차](DEPLOYMENT.md)에 따라 실제 리소스 값으로 준비한다. Access는 각 호스트의 `/admin`, `/admin/*`, `/api/admin`, `/api/admin/*`를 보호한다. `PUBLIC_SITE_ORIGIN`, `ADMIN_ORIGIN`, Access 팀·AUD와 Turnstile 공개 키는 해당 환경과 일치해야 한다. Worker의 `ADMIN_EMAILS`, `TURNSTILE_SECRET`, `CORRECTION_RATE_SECRET`, `VIEW_RATE_SECRET` 및 최소 권한 `CF_ANALYTICS_TOKEN`은 Cloudflare Secret으로 관리한다. 비밀값, 관리자 이메일, 실제 백업 파일은 Git에 기록하지 않는다.
+환경별 `cloudflare.staging.local`과 `cloudflare.production.local`은 [배포 절차](DEPLOYMENT.md)에 따라 실제 리소스 값으로 준비한다. 운영 Access는 `/admin`, `/admin/*`, `/api/admin`, `/api/admin/*`를 보호한다. STEP 9 검증환경은 공용 로그인 전환 후 Access 보호 경로를 `/admin/access`로 좁혔으며, 나머지 관리자 경로는 Worker가 공용 세션 또는 Access 복구 세션을 검증한다. `PUBLIC_SITE_ORIGIN`, `ADMIN_ORIGIN`, Access 팀·AUD와 Turnstile 공개 키는 해당 환경과 일치해야 한다. Worker의 `ADMIN_EMAILS`, `TURNSTILE_SECRET`, `CORRECTION_RATE_SECRET`, `VIEW_RATE_SECRET` 및 최소 권한 `CF_ANALYTICS_TOKEN`은 Cloudflare Secret으로 관리한다. 비밀값, 관리자 이메일, 실제 백업 파일은 Git에 기록하지 않는다.
 
 ## STEP 7-2 운영 반영 (2026-12-15)
 
@@ -124,3 +124,19 @@ STEP 7-1 검증환경 적용 결과(2026-12-15): PR #26 구현 커밋 `d8fcd5e`�
 최신 main `f4e43e9`에서 `fix/combined-pdf-section-pages`를 시작했다. 첫 쪽 기본정보·제원 묶음, 대표사진 중앙 정렬, 사용방법·점검 및 정비방법·주의사항의 새 쪽 시작을 구현했다. 기존 관련자료 제목/첨부 첫 쪽 합성과 원본 파일은 그대로 사용한다. DB 마이그레이션은 없다. 격리 Chromium 출력 예시는 저장소 밖 `/workspace/pdf-section-after`에 있다. 기존 레이아웃 4 생성물은 보존하고 새 생성 작업만 레이아웃 5를 사용한다. 검증환경 적용과 실제 관리자 PDF 확인 결과는 배포 후 기록하며 운영 `info`는 변경하지 않는다.
 
 로컬 PDF 회귀검증과 페이지 시험, 타입 검사·린트·빌드 및 검증환경 dry-run을 통과했다. 검증 Worker `68afc600-96c3-471c-a553-f0fc66ff398a`에 배포했고 검증 `/api/health`와 공개 첫 화면은 200이다. 기존 Secret 5종과 D1·R2 바인딩을 확인했다. 실제 Access 관리자 세션에서 생성한 PDF의 페이지별 출력은 아직 검수하지 못했다. 가상 자료 예시는 `docs/screenshots/pdf-layout5-*.pdf/png`로 저장했다. 운영 `info`와 기존 데이터는 변경하지 않았다.
+
+## STEP 9 관리자 인증 작업
+
+PDF 개선 PR #29의 CI 통과와 검증환경 적용을 확인한 뒤 `feat/step9-shared-admin-password`를 PR #29 위에 별도 브랜치로 시작했다. 마이그레이션 0016으로 중부소방서 공용 비밀번호 해시·서버 세션·로그인 실패 기록을 별도 저장한다. 실제 비밀번호는 Git·대화·로그에 넣지 않으며, 현재 Access 총괄관리자가 검증환경의 **관리자 비밀번호** 화면에서 직접 최초 설정해야 한다. 기존 Access 네 경로를 유지한 채 배포한 후 `/admin/access` 복구 경로를 확인하고, 검증 Access 보호 경로를 이 복구 진입점으로 좁힌다. 운영환경은 별도 승인 전까지 기존 Access 인증을 유지한다. 격리 테스트는 무작위 시험 비밀번호를 사용한다.
+
+STEP 9 검증 배포: `/workspace/step9-staging-backups/pre-0016`에 D1 SQL과 R2 26개 객체를 캡처하고 체크섬·격리 복원(`/workspace/step9-staging-backups/isolated-restore`)을 통과했다. 로컬 경로는 영구 보관처가 아니다. 전체 자동검증, 변경 후 인증 회귀검증(동시 로그인 제한 포함), 타입·린트·빌드와 dry-run을 통과했다. 검증 D1에 0016을 적용해 마이그레이션 16개를 확인했고 Worker `5d5a78a6-f96a-46c9-ae93-0ceabe663420`을 배포했다. 구조장비 5건·파일 26건·측정모델 1건이 백업 시점과 같다. `/api/health`와 `/staff-login`은 200, `/admin`은 기존 Access 인증으로 이동한다. 기존 Secret 5종을 유지했고 공용 비밀번호와 세션은 아직 설정되지 않았다. **다음 순서:** 총괄관리자가 검증환경 `/admin/password`에서 직접 비밀번호 설정 → `/admin/access` 복구 확인 → 검증 Access 보호 경로를 `/admin/access`로 축소 → 공용 로그인·차단·로그아웃·CPU 실측. 운영환경은 변경하지 않았다.
+
+첫 실제 비밀번호 설정 시 관리자 화면에 `관리 서비스에 연결할 수 없습니다.`가 표시됐고, 원격 D1의 인증 자격증명은 0건으로 남았다. 실시간 Wrangler tail은 연결 403으로 실패해 서버 예외 원문은 얻지 못했다. 서버의 PBKDF2 600,000회 계산은 로컬에서 약 219ms가 걸려 Workers Free CPU 병목이 유력하다. 보안 강도는 유지하면서 PBKDF2 증명값 계산을 관리자 브라우저로 옮기고, Worker는 기존 `VIEW_RATE_SECRET`으로 도메인 분리 HMAC 검증자만 저장·비교하도록 보완한다. 실제 원인 확정과 CPU 수치는 보완 버전 배포 뒤 비밀번호 재설정으로 확인한다. 4자리 공용 비밀번호는 분산 대입 위험 때문에 허용하지 않는다.
+
+보완 Worker `69472e64-252f-4b8e-90ee-4dfcb9bb34c4`를 검증환경에 재배포했다. 최초 재시도에는 구형 화면 번들과 새 Worker의 요청 형식이 달라 400 응답이 나왔으나, 화면 갱신 후 사용자가 공용 비밀번호 설정 성공을 확인했다. 원격 D1의 자격증명은 1건이며 세션은 0건이다. 실제 공용 로그인, Access 복구 경로, 새 세션과 CPU는 아직 확인 전이다. 기존 Access 네 보호 경로와 운영환경은 유지한다.
+
+PR #30 CI의 360px 화면 검사에서 숨겨진 엑셀 파일 입력창에 이전 `width:100%` CSS가 적용돼 가로 넘침이 발견됐다. `SelectedFile`의 공통 숨김 규칙과 충돌하는 규칙만 제거했고 변경 범위의 `check:experience`를 다시 통과했다. 최종 PR CI와 Access 복구 검증은 계속 확인한다.
+
+PR #30 최신 구현 커밋 `e5052a1`의 CI 전체가 통과했다. 검증 Worker `35077c4e-5c7a-4a84-bec2-29dacf161647`에 CSS 보완까지 배포했고 `/api/health`는 200, D1 공용 비밀번호 검증자 1건은 유지된다. 복구 세션과 공용 로그인 세션은 아직 0건이다. 현재 실행 환경의 Browser에는 사용자의 인증 탭이 연결되지 않아 실제 복구 화면을 대신 조작할 수 없고, Access 앱 목록 API도 이 토큰에서 0건을 반환한다. 기존 Access 네 보호 경로를 유지하고 총괄관리자의 `/admin/access` 복구 확인을 기다린다. 운영환경은 변경하지 않았다.
+
+이후 총괄관리자가 검증환경 `/admin/access` 복구 진입을 확인했고, Access 정책을 복구 경로만 보호하도록 전환했다. 익명 공개 화면과 `/api/health`는 200, 미인증 `/admin`은 303으로 `/staff-login`에 이동하고 `/api/admin/session` 및 대표 관리자 API는 401, `/admin/access`는 Cloudflare 인증으로 302 이동한다. 사용자는 새 시크릿 창에서 공용 비밀번호로 관리자 대시보드 진입, 로그아웃 후 `/admin` 재접속 시 공용 로그인 화면 표시를 확인했다. 원격 D1에서 새 공용 세션 1건 생성과 로그아웃 후 제거를 대조했다. Access와 공용 쿠키가 동시에 있을 때 공용 세션이 남을 수 있는 문제를 수정해 검증 Worker `6dd98f58-b4b6-4070-928a-ac5be8641a09`에 반영했다. 이전 시험에서 남은 공용 세션 1건도 제거해 현재 활성 공용 세션은 0건이며 Access 복구 세션 2건은 유지된다. 이 변경은 PR #30의 최종 CI로 다시 확인한다. 요청별 CPU, 실제 비공개 파일 열람 및 로그인 실패 제한의 실환경 재현은 아직 측정하지 않았다. 운영 Worker·Access·데이터는 변경하지 않았다.

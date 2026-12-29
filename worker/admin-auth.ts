@@ -9,6 +9,9 @@ export interface AdminIdentity {
   sub: string
   email: string
   expiresAt: number
+  authMethod?: 'access' | 'access-session' | 'shared'
+  stationId?: string
+  sessionHash?: string
 }
 
 type SigningKey = JsonWebKey & { kid: string }
@@ -61,7 +64,7 @@ export function verifyAccess(resolveKey: KeyResolver = accessKey) {
       if (!valid) return 401
       const email = claims.email.toLowerCase()
       if (!emails.split(',').some((entry) => entry.trim().toLowerCase() === email)) return 403
-      return { sub: claims.sub, email, expiresAt: claims.exp }
+      return { sub: claims.sub, email, expiresAt: claims.exp, authMethod: 'access' }
     } catch {
       return 401
     }

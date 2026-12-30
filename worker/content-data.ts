@@ -99,14 +99,10 @@ export async function validateContent(db: D1DatabaseSession, id: string, revisio
     const previousDocument = before?.document == null ? before?.document : JSON.stringify(JSON.parse(before.document))
     const sameDocument = document === previousDocument && item.schemaVersion === before?.schemaVersion
     let images: string[] = []
-    // Older clients can send a changed document without a separate footnote list.
-    // Only an explicit footnote edit permits pruning links whose anchors were deleted.
-    const editedAnchors = input.footnoteEdits === true && !sameDocument
-      ? new Set(orderedFootnotes(item.document)) : null
+    // Missing links mean "keep existing links", never an implicit deletion.
+    // The editor sends an explicit list when an anchor is changed or removed.
     const links = item.footnotes === undefined
-      ? notes.filter(({ anchor }) => !editedAnchors || editedAnchors.has(anchor))
-        .map(({ anchor, referenceId }) => ({ anchor, referenceId }))
-      : item.footnotes
+      ? notes.map(({ anchor, referenceId }) => ({ anchor, referenceId })) : item.footnotes
     if (!Array.isArray(links) || links.length > 200 || links.some((link) => !link || !identifier(link.anchor) || !identifier(link.referenceId))
       || new Set(links.map(({ anchor }) => anchor)).size !== links.length)
       return fail(`${where}: 각주 연결값 또는 중복된 각주를 확인하세요.`)

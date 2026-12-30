@@ -235,8 +235,13 @@ test('수정본 자료 저장, 파일 소유권과 승인, 공개본 격리 및 
       documents: removedWithoutList } })
     assert.match(rejected.error, /사용방법 문서 1번: 본문 각주 표시와 참고자료 연결/)
     assert.equal((await get(path)).editVersion, current.editVersion)
-    await change(path, 200, { ...current, content: { ...current.content, footnoteEdits: true,
+    const stillRejected = await change(path, 400, { ...current, content: { ...current.content, footnoteEdits: true,
       documents: removedWithoutList } })
+    assert.match(stillRejected.error, /사용방법 문서 1번: 본문 각주 표시와 참고자료 연결/)
+    assert.equal((await get(path)).editVersion, current.editVersion)
+    await change(path, 200, { ...current, content: { ...current.content, footnoteEdits: true,
+      documents: current.content.documents.map((row) => row.key === document.key
+        ? { ...row, document: withoutFootnote, footnotes: [] } : row) } })
     current = await get(path)
     assert.deepEqual(current.content.documents.find(({ key }) => key === document.key).footnotes, [])
     assert.deepEqual(await get(publicPath), published)

@@ -194,8 +194,10 @@ export async function saveEquipment(db: D1DatabaseSession, id: string, request: 
   const item = await equipmentDetail(db, id)
   if (!item) return missing()
   if (item.revisionId !== input.revisionId || item.editVersion !== input.editVersion) return conflict()
-  const content = input.content === undefined ? undefined : await validateContent(db, id, item.revisionId, input.content)
-  if (content === null) return problem(400, '제원, 문서, 영상 또는 연결 파일을 확인하세요. 기존 각주가 있는 문서는 앵커를 보존해야 합니다.')
+  let contentError = ''
+  const content = input.content === undefined ? undefined
+    : await validateContent(db, id, item.revisionId, input.content, (message) => { contentError = message })
+  if (content === null) return problem(400, contentError || '저장할 내용을 확인하세요.')
   const coverId = content === undefined ? item.coverId : content.coverId
   const { basic } = input
   const unchanged = values(basic).every((value, index) => value === values(item)[index])

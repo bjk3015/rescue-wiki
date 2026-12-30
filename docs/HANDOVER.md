@@ -15,7 +15,7 @@
 | 항목 | 검증 | 운영 |
 | --- | --- | --- |
 | 공개 주소 | `https://rescue-wiki-staging.rescuewiki.workers.dev` | `https://info.rescuewiki.workers.dev` |
-| Worker | `rescue-wiki-staging`, STEP 9 검증 버전 `6dd98f58-b4b6-4070-928a-ac5be8641a09` | `info`, STEP 9 운영 버전 `44122122-3d76-41df-bcb4-73d43f9c6c93` |
+| Worker | `rescue-wiki-staging`, PR #31 검증 버전 `cd514054-6482-433f-9f8d-118185778aea` | `info`, PR #31 운영 버전 `1ecaa0f3-4716-4de0-82dc-58d1db05602d` |
 | D1 / R2 | 모두 `rescue-wiki-staging`. 시험 자료와 이력 유지, D1 0016 적용 | 모두 `rescue-wiki-production`. D1 0016 적용. 검증 자료 이전 없이 기존 자료 보존 |
 | Access / Turnstile | 공용 로그인과 `/admin/access` 복구 경로. 기존 위젯 호스트 유지 | 공용 로그인과 `/admin/access` 이메일 복구 경로. 기존 Turnstile 유지 |
 | 검수 | STEP 9 공용 로그인·로그아웃과 미인증 차단 확인 | STEP 9 로그인·로그아웃, 공개 자료 열람, 로프발사총 레이아웃 5 PDF 확인. 직접 HTTP 접속은 현재 Cloud 환경에서 차단 |
@@ -151,4 +151,10 @@ main 기준 운영 dry-run과 기존 Secret 5종을 확인한 뒤 D1 `0016_admin
 
 운영 로프발사총의 기존 공개 통합 PDF는 레이아웃 4여서 제원 6개 중 3개가 둘째 쪽에 있었다. Worker 갱신은 기존 생성 PDF 파일을 다시 쓰지 않으므로 관리자 화면에서 내용을 변경하지 않고 새 통합 PDF를 생성했다. D1에서 레이아웃 5 `ready` 5쪽 작업이 최신 공개 PDF로 선택됐고 R2 파일의 크기·SHA-256이 일치한다. 새 파일의 첫 쪽에서 기본정보·제원 제목과 제원 6개 모두를 확인했고 둘째 쪽으로 밀린 제원은 없다. 사용자는 페이지 배치 문제 해결을 확인했다. 기존 레이아웃 4 파일과 원본 자료는 유지했다. 실제 미승인 이메일의 Access 복구 차단·비공개 파일 무세션 열람 차단·요청별 CPU는 운영 브라우저에서 별도 미검증이다.
 
-이후 장비 수정 저장 시 제원·문서·영상·연결 파일을 통칭한 오류가 보고됐다. `fix/equipment-footnote-save-errors`에서 항목별 오류 안내와 명시적인 각주 삭제·수정 처리를 보완한다. 격리 자동검증은 통과했지만 운영 Worker에는 아직 반영하지 않았다. 실제 장비 자료와 D1·R2 데이터는 변경하지 않는다.
+이후 장비 수정 저장 시 제원·문서·영상·연결 파일을 통칭한 오류가 보고됐다. `fix/equipment-footnote-save-errors`에서 항목별 오류 안내와 명시적인 각주 삭제·수정 처리를 보완했다. 아래 PR #31 배포 기록이 현재 상태다.
+
+## PR #31 장비 저장·각주 오류 운영 반영 (2026-12-30)
+
+PR #31 코드 `fc53e27`의 CI `52694698224`와 main 병합 `646da62`의 CI `52697829659`가 통과했다. 검증 D1·R2 전체 백업 `/workspace/step31-staging-backups/pre-deploy-20261230`(16개 마이그레이션, 55개 테이블, 파일 26개)과 격리 복원 후 dry-run·Secret 5종을 확인하고 검증 Worker `cd514054-6482-433f-9f8d-118185778aea`를 배포했다. 공개 첫 화면과 `/api/health`는 200, 미인증 관리자 세션 API는 401이다. 검증 백업의 비휴지통 장비 수정본 9개는 새 검증 코드에서 모두 통과했다. 실제 관리자 브라우저는 로그인 세션이 없어 저장 화면을 직접 조작하지 못했다.
+
+운영 D1·R2 전체 백업 `/workspace/step31-production-backups/pre-deploy-20261230`(16개 마이그레이션, 55개 테이블, 파일 20개)의 체크섬과 `/workspace/step31-production-backups/isolated-restore` 격리 복원, dry-run, 기존 Secret 5종을 확인했다. 운영 백업의 비휴지통 장비 수정본 11개도 새 저장 검증을 통과했다. DB 마이그레이션 없이 Worker `info`를 `44122122-3d76-41df-bcb4-73d43f9c6c93`에서 `1ecaa0f3-4716-4de0-82dc-58d1db05602d`로 배포했다. 배포 후 D1 `quick_check=ok`, 장비 4건·수정본 13건·게시본 2건·문서 45건·파일 20건·생성 PDF 13건·관리자 비밀번호 설정 1건·마이그레이션 16개가 배포 전 백업과 같다. D1·R2 바인딩, Secret과 Access 설정을 변경하지 않았다. 이 Cloud 환경은 운영 호스트를 허용하지 않아 운영 HTTP와 관리자 실제 저장은 직접 미검증이다. 백업은 현재 Cloud 로컬 경로에 있으며 오프사이트 보관은 확인되지 않았다.

@@ -185,11 +185,16 @@ export function DocumentEditor({ id, value, footnotes, onChange, upload, disable
         links.current = [...links.current, { anchor: next, referenceId }]
         chain().insertContent({ type: 'footnote', attrs: { anchorId: next } }).run()
       }} remove={(anchor) => {
+        let rangeToRemove: { from: number; to: number } | null = null
         editor.state.doc.descendants((node, position) => {
           if (node.type.name === 'footnote' && (node.attrs.anchorId ?? node.attrs.anchor_id) === anchor) {
-            editor.commands.deleteRange({ from: position, to: position + node.nodeSize })
+            rangeToRemove = { from: position, to: position + node.nodeSize }
+            return false
           }
         })
+        if (rangeToRemove) {
+          editor.chain().focus().deleteRange(rangeToRemove).run()
+        }
       }} />}
       {message && <p role="alert">{message}</p>}
     </fieldset>

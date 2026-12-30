@@ -1,5 +1,5 @@
 import type { FootnoteLink } from '../shared/reference'
-import { contentLabels, youtubeSource, type EditableContent, type EditableDocument } from '../shared/content-document'
+import { contentLabels, orderedFootnotes, youtubeSource, type EditableContent, type EditableDocument } from '../shared/content-document'
 import { identifier, inspectDocument } from './content-document'
 
 const itemColumns = `id, coalesce(editor_key, id) AS key, section, title, source, description,
@@ -34,14 +34,23 @@ function metadata(value: EditableDocument | EditableContent['videos'][number]) {
     && optional(value.source, 500) && optional(value.description, 3000)
 }
 
-export async function validateContent(db: D1DatabaseSession, id: string, revisionId: string, value: unknown) {
+export async function validateContent(db: D1DatabaseSession, id: string, revisionId: string, value: unknown,
+  onError?: (message: string) => void) {
+  const fail = (message: string) => { onError?.(message); return null }
   const input = value as EditableContent
-  if (!input || !Array.isArray(input.specs) || input.specs.length > 100
-    || !Array.isArray(input.documents) || input.documents.length > 40
-    || !Array.isArray(input.videos) || input.videos.length > 50
-    || !(input.coverId === null || identifier(input.coverId))) return null
-  if (!input.specs.every((row) => row && text(row.label, 200) && row.label.trim() && text(row.value, 1000))
-    || !input.videos.every((row) => metadata(row) && text(row.url, 2048))) return null
+  if (!input || !Array.isArray(input.specs) || input.specs.length > 100)
+    return fail('장비 제원: 목록 형식 또는 최대 100행을 확인하세요.')
+  if (!Array.isArray(input.documents) || input.documents.length > 40)
+    return fail('문서: 목록 형식 또는 최대 40건을 확인하세요.')
+  if (!Array.isArray(input.videos) || input.videos.length > 50)
+    return fail('시연영상: 목록 형식 또는 최대 50건을 확인하세요.')
+  if (!(input.coverId === null || identifier(input.coverId)))
+    return fail('대표사진: 파일 연결값을 확인하세요.')
+  const invalidSpec = input.specs.findIndex((row) => !row || !text(row.label, 200)
+    || !row.label.trim() || !text(row.value, 1000))
+  if (invalidSpec >= 0) return fail(`장비 제원 ${invalidSpec + 1}행: 항목명과 값을 확인하세요.`)
+  const invalidVideo = input.videos.findIndex((row) => !metadata(row) || !text(row.url, 2048))
+  if (invalidVideo >= 0) return fail(`시연영상 ${invalidVideo + 1}번: 제목·출처·설명·주소를 확인하세요.`)
   const previous = await db.batch([
     db.prepare(`SELECT ${itemColumns} FROM content_items WHERE revision_id = ? AND section <> 'combined'`).bind(revisionId),
     db.prepare(`SELECT coalesce(c.editor_key, c.id) AS key, f.anchor_id AS anchor, f.reference_id AS referenceId
@@ -56,28 +65,33 @@ export async function validateContent(db: D1DatabaseSession, id: string, revisio
       ))
     )`).bind(id, revisionId),
   ])
-  const invalidVideos = input.videos.filter(({ url }) => !youtubeSource(url))
+  const invalidVideos = input.videos.map((video, index) => ({ video, index })).filter(({ video }) => !youtubeSource(video.url))
   if (invalidVideos.length) {
     const stored = await db.prepare('SELECT title, source, description, url FROM video_links WHERE revision_id = ?').bind(revisionId)
       .all<EditableContent['videos'][number]>()
     const oldVideos = [...stored.results]
-    for (const video of invalidVideos) {
+    for (const { video, index: videoIndex } of invalidVideos) {
       const index = oldVideos.findIndex((old) => old.title === video.title && old.url === video.url
         && old.source === video.source && old.description === video.description)
-      if (index < 0) return null
+      if (index < 0) return fail(`시연영상 ${videoIndex + 1}번: 유튜브 원본 영상 주소를 확인하세요.`)
       oldVideos.splice(index, 1)
     }
   }
   const old = new Map((previous[0].results as StoredDocument[]).map((row) => [row.key, row]))
   const footnotes = previous[1].results as (FootnoteLink & { key: string })[]
   const assets = new Map((previous[2].results as { id: string; kind: string }[]).map((row) => [row.id, row.kind]))
-  if (input.coverId !== null && assets.get(input.coverId) !== 'cover') return null
+  if (input.coverId !== null && assets.get(input.coverId) !== 'cover')
+    return fail('대표사진: 이 장비에 연결된 검증 완료 사진을 선택하세요.')
   const positions = { usage: 0, maintenance: 0, precautions: 0, related: 0 }
   const keys = new Set<string>()
   const documents = []
-  const referenceIds = new Set<string>()
-  for (const item of input.documents) {
-    if (!metadata(item) || !identifier(item.key) || keys.has(item.key) || !Object.hasOwn(contentLabels, item.section)) return null
+  const referenceLocations = new Map<string, string>()
+  for (const [index, item] of input.documents.entries()) {
+    const where = item && Object.hasOwn(contentLabels, item.section)
+      ? `${contentLabels[item.section]} 문서 ${positions[item.section] + 1}번` : `문서 ${index + 1}번`
+    if (!metadata(item)) return fail(`${where}: 제목·출처·설명을 확인하세요.`)
+    if (!identifier(item.key) || keys.has(item.key) || !Object.hasOwn(contentLabels, item.section))
+      return fail(`${where}: 문서 식별값 또는 구역을 확인하세요.`)
     keys.add(item.key)
     const before = old.get(item.key)
     const notes = footnotes.filter(({ key }) => key === item.key)
@@ -85,23 +99,36 @@ export async function validateContent(db: D1DatabaseSession, id: string, revisio
     const previousDocument = before?.document == null ? before?.document : JSON.stringify(JSON.parse(before.document))
     const sameDocument = document === previousDocument && item.schemaVersion === before?.schemaVersion
     let images: string[] = []
-    const links = item.footnotes === undefined ? notes.map(({ anchor, referenceId }) => ({ anchor, referenceId })) : item.footnotes
+    // Missing links mean "keep existing links", never an implicit deletion.
+    // The editor sends an explicit list when an anchor is changed or removed.
+    const links = item.footnotes === undefined
+      ? notes.map(({ anchor, referenceId }) => ({ anchor, referenceId })) : item.footnotes
     if (!Array.isArray(links) || links.length > 200 || links.some((link) => !link || !identifier(link.anchor) || !identifier(link.referenceId))
-      || new Set(links.map(({ anchor }) => anchor)).size !== links.length) return null
-    const preserveNotes = item.footnotes === undefined || (links.length === notes.length && links.every((link) =>
-      notes.some((note) => note.anchor === link.anchor && note.referenceId === link.referenceId)))
+      || new Set(links.map(({ anchor }) => anchor)).size !== links.length)
+      return fail(`${where}: 각주 연결값 또는 중복된 각주를 확인하세요.`)
+    const preserveNotes = links.length === notes.length && links.every((link) =>
+      notes.some((note) => note.anchor === link.anchor && note.referenceId === link.referenceId))
     if (item.mode === 'web') {
-      if (item.fileId !== null) return null
+      if (item.fileId !== null) return fail(`${where}: 웹 문서에 PDF 파일 연결이 있습니다.`)
       if (!sameDocument || !preserveNotes) {
-        const inspection = inspectDocument(item.document)
-        if (item.schemaVersion !== 1 || !inspection || links.length !== inspection.anchors.size
-          || links.some(({ anchor }) => !inspection.anchors.has(anchor))) return null
-        images = [...inspection.imageIds]
-        if (images.some((asset) => assets.get(asset) !== 'inline_image')) return null
+        if (item.schemaVersion !== 1) return fail(`${where}: 지원되지 않는 문서 버전입니다.`)
+        const inspection = sameDocument ? null : inspectDocument(item.document)
+        if (!sameDocument && !inspection) return fail(`${where}: 본문 형식이나 표·사진·링크를 확인하세요.`)
+        const ordered = sameDocument ? orderedFootnotes(item.document) : [...inspection!.anchors]
+        const anchors = new Set(ordered)
+        if (ordered.length !== anchors.size || links.length !== anchors.size
+          || links.some(({ anchor }) => !anchors.has(anchor)))
+          return fail(`${where}: 본문 각주 표시와 참고자료 연결이 일치하지 않습니다. 해당 각주를 수정하거나 삭제한 뒤 저장하세요.`)
+        images = [...(inspection?.imageIds ?? [])]
+        if (images.some((asset) => assets.get(asset) !== 'inline_image'))
+          return fail(`${where}: 이 장비에 연결된 검증 완료 본문 사진을 선택하세요.`)
       }
     } else if (item.mode !== 'upload' || document !== null || item.schemaVersion !== null
-      || !identifier(item.fileId) || assets.get(item.fileId) !== 'uploaded_pdf' || links.length || (!input.footnoteEdits && notes.length)) return null
-    if (!preserveNotes) links.forEach(({ referenceId }) => referenceIds.add(referenceId))
+      || !identifier(item.fileId) || assets.get(item.fileId) !== 'uploaded_pdf')
+      return fail(`${where}: 직접 첨부 PDF 또는 제작 방식을 확인하세요.`)
+    else if (links.length || (!input.footnoteEdits && notes.length))
+      return fail(`${where}: PDF 문서에 각주 연결이 남아 있습니다. 각주를 삭제한 뒤 저장하세요.`)
+    if (!preserveNotes) links.forEach(({ referenceId }) => referenceLocations.set(referenceId, where))
     documents.push({
       key: item.key, section: item.section, position: positions[item.section]++, title: item.title,
       source: item.source, description: item.description, mode: item.mode, document: sameDocument ? before?.document : document,
@@ -109,11 +136,15 @@ export async function validateContent(db: D1DatabaseSession, id: string, revisio
       preserveImages: sameDocument && before?.mode === item.mode,
     })
   }
-  if (footnotes.some(({ key }) => !keys.has(key) && input.footnoteEdits !== true)) return null
-  if (referenceIds.size) {
-    const found = await db.prepare(`SELECT count(*) AS count FROM reference_documents WHERE deleted_at IS NULL
-      AND id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify([...referenceIds])).first<number>('count')
-    if (found !== referenceIds.size) return null
+  const removedNote = footnotes.find(({ key }) => !keys.has(key))
+  if (removedNote && input.footnoteEdits !== true)
+    return fail('각주가 연결된 문서가 삭제됐습니다. 문서 삭제를 다시 확인한 뒤 저장하세요.')
+  if (referenceLocations.size) {
+    const found = await db.prepare(`SELECT id FROM reference_documents WHERE deleted_at IS NULL
+      AND id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify([...referenceLocations.keys()])).all<{ id: string }>()
+    const foundIds = new Set(found.results.map(({ id }) => id))
+    const missing = [...referenceLocations.keys()].find((referenceId) => !foundIds.has(referenceId))
+    if (missing) return fail(`${referenceLocations.get(missing)}: 삭제되었거나 사용할 수 없는 각주 참고자료가 연결돼 있습니다.`)
   }
   return {
     coverId: input.coverId,

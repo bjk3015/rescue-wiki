@@ -112,6 +112,24 @@ test('수정본 자료 저장, 파일 소유권과 승인, 공개본 격리 및 
       invalidDocument({ type: 'paragraph', content: [{ type: 'text', text: 'x', marks: [{ type: 'link', attrs: { href: 'javascript:void(0)' } }] }] }),
       { ...content, videos: [{ ...content.videos[0], url: 'https://youtube.com.example.test/watch?v=x' }] },
     ]) await change(path, 400, { ...original, content: invalid })
+    const badPhoto = await change(path, 400, { ...original, content: invalidDocument({ type: 'image',
+      attrs: { assetId: 'cover', alt: '다른 파일 종류' } }) })
+    assert.match(badPhoto.error, /사용방법 문서 1번: 이 장비에 연결된 검증 완료 본문 사진/)
+    const badSpec = await change(path, 400, { ...original, content: { ...content,
+      specs: [{ label: '', value: '값' }] } })
+    assert.match(badSpec.error, /장비 제원 1행/)
+    const badVideo = await change(path, 400, { ...original, content: { ...content,
+      videos: [{ ...content.videos[0], url: 'https://youtube.com.example.test/watch?v=x' }] } })
+    assert.match(badVideo.error, /시연영상 1번: 유튜브 원본 영상 주소/)
+    const badPdf = await change(path, 400, { ...original, content: { ...content,
+      documents: [document, { ...related, fileId: cover }] } })
+    assert.match(badPdf.error, /관련 자료 문서 1번: 직접 첨부 PDF/)
+    const missingReferenceDocument = globalThis.structuredClone(document.document)
+    missingReferenceDocument.content[1].content.push({ type: 'footnote', attrs: { anchorId: 'missing-anchor' } })
+    const badReference = await change(path, 400, { ...original, content: { ...content,
+      documents: [{ ...document, document: missingReferenceDocument,
+        footnotes: [{ anchor: 'missing-anchor', referenceId: 'missing-reference' }] }, related] } })
+    assert.match(badReference.error, /사용방법 문서 1번: 삭제되었거나 사용할 수 없는 각주 참고자료/)
 
     const saved = await change(path, 200, { ...original, content })
     assert.notEqual(saved.revisionId, original.revisionId)
@@ -180,6 +198,53 @@ test('수정본 자료 저장, 파일 소유권과 승인, 공개본 격리 및 
     assert.equal(copied.content.documents[0].document.content.some((node) => node.type === 'image'), false)
     assert.equal(copied.content.documents[0].document.content[1].content.at(-1).attrs.anchorId, 'fixture-anchor')
     assert.equal((await get(path)).content.documents.length, 2)
+    await env.DB.prepare("INSERT INTO reference_documents (id) VALUES ('fixture-reference-2')").run()
+    let edited = await change(path, 200, { ...current, content: { ...current.content, footnoteEdits: true,
+      documents: current.content.documents.map((row) => row.key === document.key
+        ? { ...row, footnotes: [{ anchor: 'fixture-anchor', referenceId: 'fixture-reference-2' }] } : row),
+    } })
+    current = await get(path)
+    assert.equal(edited.editVersion, current.editVersion)
+    assert.deepEqual(current.content.documents.find(({ key }) => key === document.key).footnotes,
+      [{ anchor: 'fixture-anchor', referenceId: 'fixture-reference-2' }])
+    const withoutFootnote = globalThis.structuredClone(current.content.documents.find(({ key }) => key === document.key).document)
+    withoutFootnote.content[1].content = withoutFootnote.content[1].content.filter((node) => node.type !== 'footnote')
+    edited = await change(path, 200, { ...current, content: { ...current.content, footnoteEdits: true,
+      documents: current.content.documents.map((row) => row.key === document.key
+        ? { ...row, document: withoutFootnote, footnotes: [] } : row),
+    } })
+    current = await get(path)
+    assert.equal(edited.editVersion, current.editVersion)
+    assert.deepEqual(current.content.documents.find(({ key }) => key === document.key).footnotes, [])
+    assert.equal((await env.DB.prepare(`SELECT count(*) AS count FROM footnotes f JOIN content_items c ON c.id=f.content_id
+      WHERE c.revision_id=?`).bind(current.revisionId).first()).count, 0)
+    const restoredDocument = globalThis.structuredClone(withoutFootnote)
+    restoredDocument.content[1].content.push({ type: 'footnote', attrs: { anchorId: 'fixture-anchor' } })
+    await change(path, 200, { ...current, content: { ...current.content, footnoteEdits: true,
+      documents: current.content.documents.map((row) => row.key === document.key
+        ? { ...row, document: restoredDocument, footnotes: [{ anchor: 'fixture-anchor', referenceId: 'fixture-reference-2' }] } : row),
+    } })
+    current = await get(path)
+    const removedWithoutList = current.content.documents.map((row) => {
+      if (row.key !== document.key) return row
+      const { footnotes, ...other } = row
+      assert.equal(footnotes.length, 1)
+      return { ...other, document: withoutFootnote }
+    })
+    const rejected = await change(path, 400, { ...current, content: { ...current.content,
+      documents: removedWithoutList } })
+    assert.match(rejected.error, /사용방법 문서 1번: 본문 각주 표시와 참고자료 연결/)
+    assert.equal((await get(path)).editVersion, current.editVersion)
+    const stillRejected = await change(path, 400, { ...current, content: { ...current.content, footnoteEdits: true,
+      documents: removedWithoutList } })
+    assert.match(stillRejected.error, /사용방법 문서 1번: 본문 각주 표시와 참고자료 연결/)
+    assert.equal((await get(path)).editVersion, current.editVersion)
+    await change(path, 200, { ...current, content: { ...current.content, footnoteEdits: true,
+      documents: current.content.documents.map((row) => row.key === document.key
+        ? { ...row, document: withoutFootnote, footnotes: [] } : row) } })
+    current = await get(path)
+    assert.deepEqual(current.content.documents.find(({ key }) => key === document.key).footnotes, [])
+    assert.deepEqual(await get(publicPath), published)
     await call('/api/equipment/' + copy.slug, 404)
     await call(path, 401, { headers: { 'Cf-Access-Jwt-Assertion': token({ exp: 1 }) } })
   } finally {
